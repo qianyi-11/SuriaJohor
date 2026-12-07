@@ -1,0 +1,131 @@
+// Typed client for the SuriaJohor FastAPI backend.
+export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
+
+export type Role = "sme" | "installer" | "gov";
+export type TariffCode = "LV_GENERAL" | "LV_TOU" | "MV_GENERAL";
+export type Profile = "office_hours" | "two_shift" | "continuous";
+
+export interface User { id: number; email: string; name: string; role: Role; installer_id: number | null }
+export interface Park {
+  id: number; slug: string; name: string; district: string; lat: number; lng: number;
+  bbox: [number, number, number, number]; industrial_ha: number | null;
+}
+export interface Roof {
+  method: "footprint_estimate" | "google_solar"; usable_area_m2: number; max_panels: number; max_kwp: number;
+  yield_kwh_per_kwp: number; max_annual_kwh: number; score: "high" | "medium" | "low";
+  imagery_quality: string | null; details: Record<string, unknown>;
+}
+export interface Building {
+  id: number; park_id: number | null; source: string; name: string | null; address: string | null;
+  lat: number; lng: number; footprint: [number, number][] | null; footprint_m2: number | null;
+  existing_solar: boolean | null; roof: Roof | null;
+}
+export interface ParkSummary {
+  park: Park; roofs_assessed: number; roofs_with_existing_solar: number; untapped_mwp: number;
+  untapped_gwh_per_year: number; potential_saving_rm_per_year: number; co2_tonnes_per_year: number; note: string;
+}
+export interface Bill {
+  id: number; method: "claude" | "manual" | "demo"; tariff_code: TariffCode; monthly_kwh: number;
+  max_demand_kw: number | null; total_rm: number | null; billing_period: string | null;
+  extracted: Record<string, unknown>; created_at: string;
+}
+export interface Purchase { capex_rm: number; payback_years: number | null; irr_pct: number | null; npv_rm: number; lifetime_net_saving_rm: number }
+export interface Lease { capex_rm: number; yearly_saving_rm: number; term_years: number; term_saving_rm: number }
+export interface Loan { capex_rm: number; monthly_instalment_rm: number; monthly_saving_rm: number; monthly_net_rm: number; loan_years: number; loan_rate_pct: number }
+export interface MonthRow { month: number; solar_kwh: number; self_kwh: number; export_kwh: number; saving_rm: number }
+export interface ReportResults {
+  feasible: boolean; reason?: string; recommended_kwp: number; panels: number; roof_max_kwp: number;
+  current_monthly_bill_rm: number;
+  year1: { solar_kwh: number; self_kwh: number; export_kwh: number; saving_rm: number; monthly_saving_rm: number;
+    bill_reduction_pct: number | null; self_consumption_pct: number; solar_fraction_pct: number; months: MonthRow[] };
+  co2_tonnes_per_year: number;
+  options: { purchase: Purchase; lease: Lease; loan: Loan };
+  size_curve: { kwp: number; npv_rm: number; payback_years: number | null; self_consumption_ratio: number }[];
+  profile_label: string; tariff_label: string; roof_method: string;
+  assumptions: Record<string, unknown> & { as_of: string; sources: { item: string; url: string }[] };
+}
+export interface Report {
+  public_id: string; building: Building; inputs: Record<string, unknown>; results: ReportResults;
+  recommended_kwp: number; annual_saving_rm: number; created_at: string;
+}
+export interface Installer {
+  id: number; name: string; district: string; seda_registered: boolean; seda_ref: string | null; rating: number;
+  projects_completed: number; installed_kwp: number; min_kwp: number; max_kwp: number; service_districts: string[];
+  description: string; is_sample: boolean;
+}
+export interface Match extends Installer { match_score: number; match_reasons: string[] }
+export type QuoteStatus = "new" | "contacted" | "quoted" | "won" | "lost";
+export interface Lead {
+  id: number; installer_id: number; contact_name: string; contact_phone: string; company: string | null;
+  message: string | null; status: QuoteStatus; quoted_kwp: number | null; created_at: string;
+  report_public_id: string; recommended_kwp: number; annual_saving_rm: number; building_name: string | null;
+  park_name: string | null;
+}
+export interface Dashboard {
+  funnel: { stage: string; count: number }[]; pipeline_mwp: number; won_mwp: number;
+  parks: { slug: string; name: string; district: string; roofs: number; existing_solar: number; untapped_mwp: number; reports: number }[];
+  tariff_mix: Record<string, number>;
+  api_usage: { google_solar_today: number; google_solar_daily_cap: number; google_configured: boolean; claude_configured: boolean };
+}
+
+export class ApiError extends Error {
+  constructor(public status: number, message: string) { super(message); }
+}
+
+const TOKEN_KEY = "sj_token";
+export const tokenStore = {
+  get: () => (typeof window === "undefined" ? null : window.localStorage.getItem(TOKEN_KEY)),
+  set: (t: string) => window.localStorage.setItem(TOKEN_KEY, t),
+  clear: () => window.localStorage.removeItem(TOKEN_KEY),
+};
+
+async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const headers = new Headers(init.headers);
+  const token = tokenStore.get();
+  if (token) headers.set("Authorization", `Bearer ${token}`);
+  if (init.body && !(init.body instanceof FormData)) headers.set("Content-Type", "application/json");
+  let res: Response;
+  try {
+    res = await fetch(`${API_URL}${path}`, { ...init, headers });
+  } catch {
+    throw new ApiError(0, "Can't reach the SuriaJohor server. Is the backend running?");
+  }
+  if (!res.ok) {
+    let msg = res.statusText;
+    try {
+      const body = await res.json();
+      msg = typeof body.detail === "string" ? body.detail : JSON.stringify(body.detail);
+    } catch { /* keep statusText */ }
+    throw new ApiError(res.status, msg);
+  }
+  return res.json() as Promise<T>;
+}
+
+export const api = {
+  login: (email: string, password: string) =>
+    request<{ access_token: string; user: User }>("/auth/login", { method: "POST", body: JSON.stringify({ email, password }) }),
+  me: () => request<User>("/auth/me"),
+  parks: () => request<Park[]>("/parks"),
+  parkSummary: (slug: string) => request<ParkSummary>(`/parks/${slug}/summary`),
+  parkGeojsonUrl: (slug: string) => `${API_URL}/parks/${slug}/buildings.geojson`,
+  building: (id: number) => request<Building>(`/buildings/${id}`),
+  locate: (lat: number, lng: number) => request<Building>("/buildings/locate", { method: "POST", body: JSON.stringify({ lat, lng }) }),
+  readBill: (file: File) => {
+    const fd = new FormData();
+    fd.append("file", file);
+    return request<Bill>("/bills/read", { method: "POST", body: fd });
+  },
+  createBill: (b: { tariff_code: TariffCode; monthly_kwh: number; max_demand_kw?: number | null }) =>
+    request<Bill>("/bills", { method: "POST", body: JSON.stringify(b) }),
+  createReport: (r: { building_id: number; bill_id?: number | null; tariff_code?: TariffCode; monthly_kwh?: number; max_demand_kw?: number | null; profile: Profile }) =>
+    request<Report>("/reports", { method: "POST", body: JSON.stringify(r) }),
+  report: (id: string) => request<Report>(`/reports/${id}`),
+  matches: (id: string) => request<Match[]>(`/reports/${id}/matches`),
+  installers: () => request<Installer[]>("/installers"),
+  requestQuote: (q: { report_public_id: string; installer_id: number; contact_name: string; contact_phone: string; company?: string; message?: string }) =>
+    request<{ id: number }>("/quotes", { method: "POST", body: JSON.stringify(q) }),
+  leads: () => request<Lead[]>("/installer/leads"),
+  updateLead: (id: number, status: QuoteStatus) =>
+    request<Lead>(`/quotes/${id}`, { method: "PATCH", body: JSON.stringify({ status }) }),
+  dashboard: () => request<Dashboard>("/dashboard"),
+};

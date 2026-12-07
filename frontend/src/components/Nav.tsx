@@ -1,0 +1,66 @@
+"use client";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+
+import { useAuth } from "@/lib/auth";
+import { useI18n, type Lang } from "@/lib/i18n";
+
+const LANGS: { code: Lang; label: string }[] = [
+  { code: "en", label: "EN" },
+  { code: "ms", label: "BM" },
+  { code: "zh", label: "中文" },
+];
+
+export default function Nav() {
+  const { t, lang, setLang } = useI18n();
+  const { user, logout } = useAuth();
+  const path = usePathname();
+  const links = [
+    { href: "/map", label: t("nav_map") },
+    { href: "/installers", label: t("nav_installers") },
+    { href: "/dashboard", label: t("nav_dashboard") },
+    ...(user?.role === "installer" ? [{ href: "/installer", label: t("nav_leads") }] : []),
+  ];
+  return (
+    <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/90 backdrop-blur">
+      <div className="mx-auto flex max-w-7xl items-center gap-6 px-4 py-3">
+        <Link href="/" className="flex items-center gap-2 font-semibold text-slate-900">
+          <span className="grid h-8 w-8 place-items-center rounded-lg bg-amber-500 text-lg">☀</span>
+          <span>Suria<span className="text-amber-600">Johor</span></span>
+        </Link>
+        <nav className="hidden gap-1 md:flex">
+          {links.map((l) => (
+            <Link
+              key={l.href}
+              href={l.href}
+              className={`rounded-lg px-3 py-1.5 text-sm ${path === l.href || path.startsWith(`${l.href}/`) ?"bg-slate-100 font-medium text-slate-900" : "text-slate-600 hover:text-slate-900"}`}
+            >
+              {l.label}
+            </Link>
+          ))}
+        </nav>
+        <div className="ml-auto flex items-center gap-3">
+          <div className="flex rounded-lg bg-slate-100 p-0.5 text-xs">
+            {LANGS.map((l) => (
+              <button
+                key={l.code}
+                onClick={() => setLang(l.code)}
+                className={`rounded-md px-2 py-1 ${lang === l.code ? "bg-white font-semibold shadow-sm" : "text-slate-600"}`}
+              >
+                {l.label}
+              </button>
+            ))}
+          </div>
+          {user ? (
+            <div className="flex items-center gap-2 text-sm">
+              <span className="hidden text-slate-600 sm:inline">{user.name}</span>
+              <button onClick={logout} className="text-slate-500 hover:text-slate-900">{t("nav_logout")}</button>
+            </div>
+          ) : (
+            <Link href="/login" className="text-sm text-slate-600 hover:text-slate-900">{t("nav_login")}</Link>
+          )}
+        </div>
+      </div>
+    </header>
+  );
+}

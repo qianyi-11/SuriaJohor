@@ -1,0 +1,194 @@
+"use client";
+import { useParams } from "next/navigation";
+import { Suspense, useEffect, useState } from "react";
+
+import { Badge, Button, Card, ErrorBox, Spinner, Stat } from "@/components/ui";
+import { api, type Match, type MonthRow, type Report } from "@/lib/api";
+import { MONTHS, num, rm } from "@/lib/format";
+import { useI18n } from "@/lib/i18n";
+
+function MonthlyChart({ months, selfLabel, exportLabel }: { months: MonthRow[]; selfLabel: string; exportLabel: string }) {
+  const max = Math.max(...months.map((m) => m.solar_kwh), 1);
+  const H = 160;
+  return (
+    <div>
+      <div className="flex h-[180px] items-end gap-2">
+        {months.map((m) => {
+          const selfH = (m.self_kwh / max) * H;
+          const expH = (m.export_kwh / max) * H;
+          return (
+            <div key={m.month} className="flex flex-1 flex-col items-center gap-1" title={`${MONTHS[m.month - 1]}: ${num(m.self_kwh)} kWh used, ${num(m.export_kwh)} kWh exported, ${rm(m.saving_rm)} saved`}>
+              <div className="flex w-full flex-col justify-end" style={{ height: H }}>
+                <div className="w-full rounded-t bg-sky-300" style={{ height: expH }} />
+                <div className={`w-full bg-emerald-500 ${expH < 1 ? "rounded-t" : ""}`} style={{ height: selfH }} />
+              </div>
+              <span className="text-[10px] text-slate-500">{MONTHS[m.month - 1]}</span>
+            </div>
+          );
+        })}
+      </div>
+      <div className="mt-3 flex gap-4 text-xs text-slate-600">
+        <span className="flex items-center gap-1.5"><span className="h-3 w-3 rounded-sm bg-emerald-500" />{selfLabel}</span>
+        <span className="flex items-center gap-1.5"><span className="h-3 w-3 rounded-sm bg-sky-300" />{exportLabel}</span>
+      </div>
+    </div>
+  );
+}
+
+function QuoteForm({ reportId, installer, onDone }: { reportId: string; installer: Match; onDone: () => void }) {
+  const { t } = useI18n();
+  const [name, setName] = useState("");
+  const [phone, setPhone] = useState("");
+  const [company, setCompany] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  async function send() {
+    setBusy(true); setErr(null);
+    try {
+      await api.requestQuote({ report_public_id: reportId, installer_id: installer.id, contact_name: name, contact_phone: phone, company });
+      onDone();
+    } catch (e) { setErr((e as Error).message); setBusy(false); }
+  }
+  return (
+    <div className="mt-3 grid gap-2 md:grid-cols-3">
+      <input className="rounded-lg border border-slate-300 px-3 py-2 text-sm" placeholder={t("q_name")} value={name} onChange={(e) => setName(e.target.value)} />
+      <input className="rounded-lg border border-slate-300 px-3 py-2 text-sm" placeholder={t("q_phone")} value={phone} onChange={(e) => setPhone(e.target.value)} />
+      <input className="rounded-lg border border-slate-300 px-3 py-2 text-sm" placeholder={t("q_company")} value={company} onChange={(e) => setCompany(e.target.value)} />
+      {err && <div className="md:col-span-3"><ErrorBox message={err} /></div>}
+      <Button className="md:col-span-3" onClick={send} disabled={busy || name.length < 2 || phone.length < 7}>{t("q_send")}</Button>
+    </div>
+  );
+}
+
+function ReportView() {
+  const { t } = useI18n();
+  const { id } = useParams<{ id: string }>();
+  const [report, setReport] = useState<Report | null>(null);
+  const [matches, setMatches] = useState<Match[]>([]);
+  const [open, setOpen] = useState<number | null>(null);
+  const [sent, setSent] = useState<number[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    api.report(id).then(setReport).catch((e) => setError(e.message));
+    api.matches(id).then(setMatches).catch(() => setMatches([]));
+  }, [id]);
+
+  if (error) return <div className="p-8"><ErrorBox message={error} /></div>;
+  if (!report) return <div className="p-8"><Spinner label={t("loading")} /></div>;
+  const r = report.results;
+  if (!r.feasible) return <div className="p-8"><ErrorBox message={r.reason ?? "Not feasible"} /></div>;
+
+  const url = typeof window !== "undefined" ? window.location.href : "";
+  const shareText = `SuriaJohor solar report: ${num(r.recommended_kwp, 0)} kWp, save ${rm(r.year1.monthly_saving_rm)}/month, payback ${r.options.purchase.payback_years} years. ${url}`;
+  const { purchase, lease, loan } = r.options;
+  const a = r.assumptions as Record<string, number> & { as_of: string; sources: { item: string; url: string }[] };
+
+  return (
+    <div className="mx-auto max-w-5xl space-y-6 px-4 py-10">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <p className="text-sm text-slate-500">{report.building.name ?? `${t("roof_unnamed")} #${report.building.id}`} · {r.tariff_label} · {r.profile_label}</p>
+          <h1 className="text-2xl font-semibold">{t("new_title")}</h1>
+        </div>
+        <div className="flex gap-2">
+          <a href={`https://wa.me/?text=${encodeURIComponent(shareText)}`} target="_blank" rel="noreferrer"
+            className="rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-500">{t("rep_share")}</a>
+          <Button variant="ghost" onClick={() => { navigator.clipboard.writeText(url); setCopied(true); }}>{copied ? "✓" : t("rep_copy")}</Button>
+        </div>
+      </div>
+
+      <Card className="grid grid-cols-2 gap-6 md:grid-cols-4">
+        <Stat value={`${num(r.recommended_kwp, 0)} kWp`} label={`${t("rep_recommended")} · ${num(r.panels)} ${t("roof_panels")}`} />
+        <Stat value={rm(r.year1.monthly_saving_rm)} label={`${t("rep_saving")} · ${num(r.year1.bill_reduction_pct, 0)}% ${t("rep_bill_cut")}`} accent />
+        <Stat value={`${purchase.payback_years ?? "–"} ${t("rep_years")}`} label={t("rep_payback")} />
+        <Stat value={num(r.co2_tonnes_per_year, 0)} label={t("rep_co2")} />
+      </Card>
+
+      <div>
+        <h2 className="mb-3 text-lg font-semibold">{t("rep_options")}</h2>
+        <div className="grid gap-4 md:grid-cols-3">
+          <Card>
+            <h3 className="font-semibold">{t("opt_buy")}</h3>
+            <dl className="mt-3 space-y-2 text-sm">
+              <div className="flex justify-between"><dt className="text-slate-500">{t("opt_capex")}</dt><dd className="font-medium">{rm(purchase.capex_rm)}</dd></div>
+              <div className="flex justify-between"><dt className="text-slate-500">{t("rep_payback")}</dt><dd className="font-medium">{purchase.payback_years} {t("rep_years")}</dd></div>
+              <div className="flex justify-between"><dt className="text-slate-500">{t("opt_irr")}</dt><dd className="font-medium">{purchase.irr_pct}%</dd></div>
+              <div className="flex justify-between"><dt className="text-slate-500">{t("opt_25y")}</dt><dd className="font-medium text-emerald-600">{rm(purchase.lifetime_net_saving_rm)}</dd></div>
+            </dl>
+          </Card>
+          <Card>
+            <h3 className="font-semibold">{t("opt_lease")}</h3>
+            <dl className="mt-3 space-y-2 text-sm">
+              <div className="flex justify-between"><dt className="text-slate-500">{t("opt_capex")}</dt><dd className="font-medium">RM0</dd></div>
+              <div className="flex justify-between"><dt className="text-slate-500">{t("opt_yearly")}</dt><dd className="font-medium">{rm(lease.yearly_saving_rm)}</dd></div>
+              <div className="flex justify-between"><dt className="text-slate-500">{t("opt_term")}</dt><dd className="font-medium">{lease.term_years} {t("rep_years")}</dd></div>
+              <div className="flex justify-between"><dt className="text-slate-500">Total</dt><dd className="font-medium text-emerald-600">{rm(lease.term_saving_rm)}</dd></div>
+            </dl>
+          </Card>
+          <Card>
+            <h3 className="font-semibold">{t("opt_loan")}</h3>
+            <dl className="mt-3 space-y-2 text-sm">
+              <div className="flex justify-between"><dt className="text-slate-500">{t("opt_instal")}</dt><dd className="font-medium">{rm(loan.monthly_instalment_rm)}</dd></div>
+              <div className="flex justify-between"><dt className="text-slate-500">{t("rep_saving")}</dt><dd className="font-medium">{rm(loan.monthly_saving_rm)}</dd></div>
+              <div className="flex justify-between"><dt className="text-slate-500">{t("opt_net")}</dt><dd className={`font-medium ${loan.monthly_net_rm >= 0 ? "text-emerald-600" : "text-red-600"}`}>{rm(loan.monthly_net_rm)}</dd></div>
+              <div className="flex justify-between"><dt className="text-slate-500">{t("opt_term")}</dt><dd className="font-medium">{loan.loan_years} {t("rep_years")} @ {loan.loan_rate_pct}%</dd></div>
+            </dl>
+          </Card>
+        </div>
+      </div>
+
+      <Card>
+        <h2 className="mb-4 font-semibold">{t("rep_monthly")}</h2>
+        <MonthlyChart months={r.year1.months} selfLabel={`${t("rep_self")} · ${r.year1.self_consumption_pct}%`} exportLabel={t("rep_export")} />
+      </Card>
+
+      <Card>
+        <h2 className="font-semibold">{t("rep_installers")}</h2>
+        <div className="mt-3 divide-y divide-slate-100">
+          {matches.length === 0 && <p className="text-sm text-slate-500">—</p>}
+          {matches.map((m) => (
+            <div key={m.id} className="py-4">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-medium">{m.name}</span>
+                {m.seda_registered && <Badge tone="green">{t("seda_badge")}</Badge>}
+                {m.is_sample && <Badge tone="amber">{t("sample_badge")}</Badge>}
+                <span className="text-sm text-slate-500">★ {m.rating.toFixed(1)}</span>
+                <span className="ml-auto text-sm font-semibold text-slate-700">{m.match_score}% match</span>
+              </div>
+              <p className="mt-1 text-sm text-slate-600">{m.match_reasons.join(" · ")}</p>
+              {sent.includes(m.id) ? (
+                <p className="mt-2 text-sm font-medium text-emerald-600">✓ {t("rep_quote_sent")}</p>
+              ) : open === m.id ? (
+                <QuoteForm reportId={report.public_id} installer={m} onDone={() => { setSent([...sent, m.id]); setOpen(null); }} />
+              ) : (
+                <Button variant="ghost" className="mt-2" onClick={() => setOpen(m.id)}>{t("rep_quote")}</Button>
+              )}
+            </div>
+          ))}
+        </div>
+      </Card>
+
+      <details className="rounded-2xl border border-slate-200 bg-white p-5 text-sm">
+        <summary className="cursor-pointer font-semibold">{t("rep_assumptions")}</summary>
+        <ul className="mt-3 list-disc space-y-1 pl-5 text-slate-600">
+          <li>Roof: {r.roof_method === "google_solar" ? "Google Solar API roof scan" : "estimated from building outline (65% usable), confirmed on site by the installer"}; up to {num(r.roof_max_kwp)} kWp.</li>
+          <li>Solar yield: PVGIS v5.3 for this location, 10° tilt, 14% system losses.</li>
+          <li>Solar used on site saves the full tariff (energy + capacity + network + AFA {a.afa_rm_kwh} RM/kWh) plus the {(a.kwtbb_rate * 100).toFixed(1)}% KWTBB levy.</li>
+          <li>Surplus exported under Solar ATAP is credited at an average SMP of RM{a.smp_rm_kwh}/kWh, same month only.</li>
+          <li>System sized for at least 70% self-use. Cost {rm(purchase.capex_rm)} ({rm(purchase.capex_rm / r.recommended_kwp)}/kWp), O&amp;M {(a.om_rate * 100).toFixed(0)}%/yr, {(a.degradation * 100).toFixed(1)}%/yr panel degradation, inverter replacement in year 12.</li>
+          <li>Lease: {(a.ppa_discount * 100).toFixed(0)}% discount on the solar value for {a.ppa_term_years} years. Loan: {(a.loan_rate * 100).toFixed(1)}% over {a.loan_years} years.</li>
+          <li>Tariffs as of {a.as_of}. Indicative — installers confirm with a site visit and a firm quote.</li>
+        </ul>
+        <div className="mt-3 flex flex-wrap gap-3">
+          {a.sources.map((s) => <a key={s.url} href={s.url} target="_blank" rel="noreferrer" className="text-sky-700 underline">{s.item}</a>)}
+        </div>
+      </details>
+    </div>
+  );
+}
+
+export default function ReportPage() {
+  return <Suspense fallback={<div className="p-8"><Spinner /></div>}><ReportView /></Suspense>;
+}

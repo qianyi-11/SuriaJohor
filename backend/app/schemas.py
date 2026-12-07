@@ -1,0 +1,167 @@
+from datetime import datetime
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+TariffCode = Literal["LV_GENERAL", "LV_TOU", "MV_GENERAL"]
+Profile = Literal["office_hours", "two_shift", "continuous"]
+
+
+class Orm(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+
+class LoginIn(BaseModel):
+    email: str
+    password: str
+
+
+class UserOut(Orm):
+    id: int
+    email: str
+    name: str
+    role: str
+    installer_id: int | None
+
+
+class TokenOut(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+    user: UserOut
+
+
+class ParkOut(Orm):
+    id: int
+    slug: str
+    name: str
+    district: str
+    lat: float
+    lng: float
+    bbox: list[float]
+    industrial_ha: float | None
+
+
+class RoofOut(Orm):
+    method: str
+    usable_area_m2: float
+    max_panels: int
+    max_kwp: float
+    yield_kwh_per_kwp: float
+    max_annual_kwh: float
+    score: str
+    imagery_quality: str | None
+    details: dict
+
+
+class BuildingOut(Orm):
+    id: int
+    park_id: int | None
+    source: str
+    name: str | None
+    address: str | None
+    lat: float
+    lng: float
+    footprint: list | None
+    footprint_m2: float | None
+    existing_solar: bool | None
+    roof: RoofOut | None
+
+
+class LocateIn(BaseModel):
+    lat: float = Field(ge=1.2, le=2.9, description="Latitude within Johor")
+    lng: float = Field(ge=102.4, le=104.6, description="Longitude within Johor")
+
+
+class BillIn(BaseModel):
+    tariff_code: TariffCode
+    monthly_kwh: float = Field(gt=0, le=10_000_000)
+    max_demand_kw: float | None = Field(default=None, ge=0)
+    total_rm: float | None = Field(default=None, ge=0)
+    billing_period: str | None = None
+
+
+class BillOut(Orm):
+    id: int
+    method: str
+    tariff_code: str
+    monthly_kwh: float
+    max_demand_kw: float | None
+    total_rm: float | None
+    billing_period: str | None
+    extracted: dict
+    created_at: datetime
+
+
+class ReportIn(BaseModel):
+    building_id: int
+    bill_id: int | None = None
+    # Used when no bill is attached:
+    tariff_code: TariffCode = "LV_GENERAL"
+    monthly_kwh: float | None = Field(default=None, gt=0)
+    max_demand_kw: float | None = None
+    profile: Profile = "office_hours"
+
+
+class ReportOut(Orm):
+    public_id: str
+    building: BuildingOut
+    inputs: dict
+    results: dict
+    recommended_kwp: float
+    annual_saving_rm: float
+    created_at: datetime
+
+
+class InstallerOut(Orm):
+    id: int
+    name: str
+    district: str
+    seda_registered: bool
+    seda_ref: str | None
+    rating: float
+    projects_completed: int
+    installed_kwp: float
+    min_kwp: float
+    max_kwp: float
+    service_districts: list[str]
+    description: str
+    is_sample: bool
+
+
+class MatchOut(InstallerOut):
+    match_score: float
+    match_reasons: list[str]
+
+
+class QuoteIn(BaseModel):
+    report_public_id: str
+    installer_id: int
+    contact_name: str = Field(min_length=2, max_length=120)
+    contact_phone: str = Field(min_length=7, max_length=30)
+    company: str | None = Field(default=None, max_length=200)
+    message: str | None = Field(default=None, max_length=2000)
+
+
+class QuoteOut(Orm):
+    id: int
+    installer_id: int
+    contact_name: str
+    contact_phone: str
+    company: str | None
+    message: str | None
+    status: str
+    quoted_kwp: float | None
+    created_at: datetime
+
+
+class LeadOut(QuoteOut):
+    report_public_id: str
+    recommended_kwp: float
+    annual_saving_rm: float
+    building_name: str | None
+    park_name: str | None
+
+
+class QuoteStatusIn(BaseModel):
+    status: Literal["new", "contacted", "quoted", "won", "lost"]
+    quoted_kwp: float | None = Field(default=None, gt=0)
