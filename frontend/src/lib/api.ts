@@ -1,4 +1,6 @@
 // Typed client for the SuriaJohor FastAPI backend.
+import type { Obstacle } from "./roof";
+
 export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
 export type Role = "sme" | "installer" | "gov";
@@ -27,7 +29,36 @@ export interface ParkSummary {
 export interface Bill {
   id: number; method: "claude" | "manual" | "demo"; tariff_code: TariffCode; monthly_kwh: number;
   max_demand_kw: number | null; total_rm: number | null; billing_period: string | null;
-  extracted: Record<string, unknown>; created_at: string;
+  extracted: Record<string, unknown>; created_at: string; access_token: string;
+}
+export type Goal = "save_most" | "no_upfront" | "green_fast";
+export interface SiteAnswers {
+  ownership: "owner" | "tenant" | null; landlord_agrees: "yes" | "no" | "asking" | null; lease_years_left: number | null;
+  multi_tenant: boolean | null; own_generator: boolean | null; existing_scheme: boolean | null;
+  cash_budget_rm: number | null; goal: Goal;
+}
+export interface LayoutInput {
+  panels: number; shade_loss: number; height_m: number; setback_m: number; walkway_every: number;
+  target_panels: number | null; obstacles: Obstacle[]; removed: string[];
+}
+export type CheckStatus = "ok" | "todo" | "stop";
+export interface Check { id: string; status: CheckStatus; text: string; action: string | null; who: string | null; policy_id: string | null }
+export interface PathOption {
+  id: "buy" | "loan" | "lease" | "self_use" | "green_tariff"; state: CheckStatus; upfront_rm: number; year1_rm: number;
+  lifetime_rm: number | null; npv_rm: number | null; payback_years: number | null; commit_years: number | null; counted_years?: number | null; checks: Check[];
+}
+export interface Pathways { goal: Goal; options: PathOption[]; best_id: PathOption["id"] | null; why: string }
+export interface Financing {
+  ready: boolean; loan_rm?: number; rate_pct?: number; self_funding_years?: number | null; note?: string;
+  terms?: { loan_years: number; monthly_instalment_rm: number; monthly_net_rm: number; cover_ratio: number }[];
+  documents: { id: string; name: string }[];
+}
+export interface AtapLimit { max_demand_kw: number; max_demand_source: "bill" | "estimated"; max_kwac: number; max_kwp: number }
+export interface PolicyUpdate { id: string; name: string; checked_on: string; change: string }
+export interface Policy {
+  id: string; version: number; name: string; authority: string; effective_from: string | null; checked_on: string;
+  confidence: "official" | "reported" | "confirm"; summary: string; key_rules: string[]; source_url: string;
+  changes: { date: string; text: string }[];
 }
 export interface Purchase { capex_rm: number; payback_years: number | null; irr_pct: number | null; npv_rm: number; lifetime_net_saving_rm: number }
 export interface Lease { capex_rm: number; yearly_saving_rm: number; term_years: number; term_saving_rm: number }
@@ -36,6 +67,9 @@ export interface MonthRow { month: number; solar_kwh: number; self_kwh: number; 
 export interface ReportResults {
   feasible: boolean; reason?: string; recommended_kwp: number; panels: number; roof_max_kwp: number;
   current_monthly_bill_rm: number;
+  // Added with the 3D designer; older saved reports do not have these.
+  atap_limit?: AtapLimit; limited_by?: "atap" | "roof"; shade_loss_pct?: number; inverter_kwac?: number;
+  pathways?: Pathways; financing?: Financing;
   year1: { solar_kwh: number; self_kwh: number; export_kwh: number; saving_rm: number; monthly_saving_rm: number;
     bill_reduction_pct: number | null; self_consumption_pct: number; solar_fraction_pct: number; months: MonthRow[] };
   co2_tonnes_per_year: number;
@@ -45,8 +79,9 @@ export interface ReportResults {
   assumptions: Record<string, unknown> & { as_of: string; sources: { item: string; url: string }[] };
 }
 export interface Report {
-  public_id: string; building: Building; inputs: Record<string, unknown>; results: ReportResults;
-  recommended_kwp: number; annual_saving_rm: number; created_at: string;
+  public_id: string; building: Building; results: ReportResults;
+  inputs: { tariff_code: TariffCode; monthly_kwh: number; max_demand_kw: number | null; profile: Profile; site?: SiteAnswers; layout?: LayoutInput | null; design_reduced_from?: number };
+  recommended_kwp: number; annual_saving_rm: number; created_at: string; policy_updates: PolicyUpdate[];
 }
 export interface Installer {
   id: number; name: string; district: string; seda_registered: boolean; seda_ref: string | null; rating: number;
@@ -65,7 +100,7 @@ export interface Dashboard {
   funnel: { stage: string; count: number }[]; pipeline_mwp: number; won_mwp: number;
   parks: { slug: string; name: string; district: string; roofs: number; existing_solar: number; untapped_mwp: number; reports: number }[];
   tariff_mix: Record<string, number>;
-  api_usage: { google_solar_today: number; google_solar_daily_cap: number; google_configured: boolean; claude_configured: boolean };
+  api_usage: { google_solar_today: number; google_solar_daily_cap: number; google_configured: boolean; claude_configured: boolean; claude_today: number; claude_daily_cap: number };
 }
 
 export class ApiError extends Error {
@@ -117,9 +152,12 @@ export const api = {
   },
   createBill: (b: { tariff_code: TariffCode; monthly_kwh: number; max_demand_kw?: number | null }) =>
     request<Bill>("/bills", { method: "POST", body: JSON.stringify(b) }),
-  createReport: (r: { building_id: number; bill_id?: number | null; tariff_code?: TariffCode; monthly_kwh?: number; max_demand_kw?: number | null; profile: Profile }) =>
+  createReport: (r: { building_id: number; bill_id?: number | null; bill_token?: string; site?: SiteAnswers; layout?: LayoutInput | null; tariff_code?: TariffCode; monthly_kwh?: number; max_demand_kw?: number | null; profile: Profile }) =>
     request<Report>("/reports", { method: "POST", body: JSON.stringify(r) }),
   report: (id: string) => request<Report>(`/reports/${id}`),
+  redesign: (id: string, layout: LayoutInput) =>
+    request<Report>(`/reports/${id}/redesign`, { method: "POST", body: JSON.stringify(layout) }),
+  policies: () => request<Policy[]>("/policies"),
   matches: (id: string) => request<Match[]>(`/reports/${id}/matches`),
   installers: () => request<Installer[]>("/installers"),
   requestQuote: (q: { report_public_id: string; installer_id: number; contact_name: string; contact_phone: string; company?: string; message?: string }) =>
@@ -129,3 +167,15 @@ export const api = {
     request<Lead>(`/quotes/${id}`, { method: "PATCH", body: JSON.stringify({ status }) }),
   dashboard: () => request<Dashboard>("/dashboard"),
 };
+
+// A roof design made before the report exists waits in this browser tab.
+const draftKey = (buildingId: number) => `sj_design_${buildingId}`;
+export function saveDraft(buildingId: number, layout: LayoutInput) {
+  try { sessionStorage.setItem(draftKey(buildingId), JSON.stringify(layout)); } catch { /* the report then picks the size */ }
+}
+export function loadDraft(buildingId: number): LayoutInput | null {
+  try { return JSON.parse(sessionStorage.getItem(draftKey(buildingId)) ?? "null"); } catch { return null; }
+}
+export function clearDraft(buildingId: number) {
+  try { sessionStorage.removeItem(draftKey(buildingId)); } catch { /* nothing to clear */ }
+}

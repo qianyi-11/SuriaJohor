@@ -325,7 +325,7 @@ def analyse(tariff_code: str, monthly_kwh: float, md_kw: float | None, profile: 
         "recommended_kwp": kwp,
         "suggested_kwp": suggested_kwp,
         "inverter_kwac": round(kwp / T.DC_AC_RATIO, 1),
-        "panels": math.ceil(round(kwp * 1000 / T.PANEL_WATT, 6)),
+        "panels": max(1, math.floor(round(kwp * 1000 / T.PANEL_WATT, 6))),
         "roof_max_kwp": round(max_kwp, 1),
         "atap_limit": limit,
         "limited_by": "atap" if limit["max_kwp"] < max_kwp else "roof",

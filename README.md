@@ -9,9 +9,12 @@ SuriaJohor answers the three blockers in the brief:
 
 | Blocker in the brief | What SuriaJohor does |
 |---|---|
-| "Each business has to work out which option suits them" | Scans the roof, reads the TNB bill with AI, and compares **buy / zero-upfront lease / green financing** side by side |
-| "Policies keep updating" | Every tariff and Solar ATAP rule lives in one sourced file (`backend/app/tariffs.py`) and is shown on each report |
-| "Financing has to be lined up before anyone commits" | Shows payback, IRR, monthly instalment vs. saving, then sends a qualified lead to a matched local installer |
+| "Each business has to work out which option suits them" | Compares **cash, loan, zero-upfront lease, self-use solar and TNB green electricity** for the owner's own goal, and says what stops each one and who must fix it |
+| "Policies keep updating" | A dated policy register (`backend/app/services/policy.py`) with sources. When a rule changes, older reports show a warning |
+| "Financing has to be lined up before anyone commits" | Finds the loan length where the saving covers the instalment, and gives a document checklist for the bank |
+
+The **3D roof designer** draws any of the 618 real roofs from its outline, fills it with panels, keeps clear of
+tanks and skylights, models the shade, and holds the system to the official Solar ATAP limit.
 
 ## What's inside
 
@@ -19,11 +22,14 @@ SuriaJohor answers the three blockers in the brief:
 frontend/   Next.js 16 + Tailwind + MapLibre (free OpenFreeMap basemap) — EN / BM / 中文
 backend/    FastAPI + SQLAlchemy (SQLite locally, Supabase Postgres in production)
   app/services/savings.py      Solar savings engine (plain maths, unit-tested)
+  app/services/pathways.py     Which option suits this business, and what must happen first
+  app/services/policy.py       Dated policy register with sources
   app/services/roof.py         Roof potential: Google Solar API → footprint fallback
   app/services/bill_reader.py  Claude reads TNB bill photos/PDFs (structured output)
   app/services/pvgis.py        Solar yield per location from PVGIS (free)
   app/services/usage_guard.py  Hard daily cap on paid APIs
   app/tariffs.py               All tariff / cost assumptions with sources
+  ../frontend/src/lib/roof.ts  Panel layout and shade for any roof shape (plain maths, unit-tested)
   scripts/seed.py              Loads parks, 618 real OpenStreetMap roofs, installers, demo users
 ```
 
@@ -80,7 +86,7 @@ Every key is optional. Without it, that feature falls back to a safe offline mod
 
 | Key in `backend/.env` | Turns on | Cost protection |
 |---|---|---|
-| `ANTHROPIC_API_KEY` | AI bill reading (otherwise a labelled sample bill) | Prepaid credit; set a monthly limit and turn auto-reload off in the Claude Console |
+| `ANTHROPIC_API_KEY` | AI bill reading (otherwise a labelled sample bill) | `CLAUDE_DAILY_CAP` (default 60/day) + prepaid credit; set a monthly limit and turn auto-reload off in the Claude Console |
 | `GOOGLE_MAPS_API_KEY` | Google Solar API roof scans (otherwise outline estimates) | `GOOGLE_SOLAR_DAILY_CAP` (default 250/day) + Google quota at 300/day + each roof scanned once |
 | `DATABASE_URL` | Supabase Postgres instead of local SQLite | Supabase free plan, no card |
 
@@ -91,10 +97,15 @@ In short: PVGIS monthly yield for the exact location, spread over daylight hours
 business's load (bill kWh spread over its operating hours) for a typical weekday and weekend in
 every month. Solar used on site saves the full RP4 tariff (energy + capacity + network + AFA +
 1.6% KWTBB); surplus is credited at the average SMP under Solar ATAP, same month only. The system
-is sized for at least 70% self-use, then the best 25-year NPV is chosen.
+is sized for at least 70% self-use, then the best 25-year NPV is chosen. The inverter never exceeds the
+business's average maximum demand or 1,000 kW, and export credit stops after 10 years (Solar ATAP guideline,
+paragraphs 4.1, 8.3-8.5 and 14). If the bill shows no maximum demand, it is estimated and marked.
+
+Assumed, not measured: building heights, 55% direct sunlight for shade, prices per kWp, loan and lease terms.
 
 The bill model reproduces a real Aug 2026 TNB medium-voltage bill (RM90,517.60) within 1%
-(`backend/tests/test_savings.py`). Run the tests with `.venv\Scripts\python -m pytest`.
+(`backend/tests/test_savings.py`). Run the tests with `.venv\Scripts\python -m pytest` in `backend`, and
+`npm test` in `frontend`.
 
 ## Data and licences
 

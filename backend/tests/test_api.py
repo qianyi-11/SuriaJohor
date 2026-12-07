@@ -79,3 +79,12 @@ def test_ai_bill_reading_stops_at_the_daily_cap(client, monkeypatch):
 
 def test_only_photos_and_pdfs_are_accepted(client):
     assert client.post("/bills/read", files={"file": ("x.txt", b"hello", "text/plain")}).status_code == 422
+
+
+def test_a_design_drawn_before_the_bill_is_brought_down_to_the_legal_limit(client):
+    r = client.post("/reports", json={"building_id": 1, "tariff_code": "MV_GENERAL", "monthly_kwh": 30000, "max_demand_kw": 100,
+                                      "layout": {"panels": 700}}).json()
+    assert r["inputs"]["design_reduced_from"] == 700
+    assert r["inputs"]["layout"]["panels"] == r["inputs"]["layout"]["target_panels"] == 218  # 120 kWp / 550 W
+    assert r["results"]["inverter_kwac"] <= 100
+    assert r["results"]["pathways"]["best_id"] != "self_use"

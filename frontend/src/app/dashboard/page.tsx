@@ -70,6 +70,10 @@ export default function DashboardPage() {
               <div className="h-2 rounded-full bg-slate-100">
                 <div className="h-2 rounded-full bg-emerald-500" style={{ width: `${(d.api_usage.google_solar_today / d.api_usage.google_solar_daily_cap) * 100}%` }} />
               </div>
+              <div className="flex items-center justify-between">
+                <span>Claude bill reading today</span>
+                <span className="tabular-nums">{d.api_usage.claude_today} / {d.api_usage.claude_daily_cap}</span>
+              </div>
               <div className="flex gap-2 pt-1">
                 <Badge tone={d.api_usage.google_configured ? "green" : "slate"}>Google {d.api_usage.google_configured ? "on" : "off"}</Badge>
                 <Badge tone={d.api_usage.claude_configured ? "green" : "slate"}>Claude {d.api_usage.claude_configured ? "on" : "demo"}</Badge>

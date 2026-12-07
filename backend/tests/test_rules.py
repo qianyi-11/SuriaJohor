@@ -97,3 +97,18 @@ def test_old_reports_learn_about_policy_changes(monkeypatch):
     assert policy.updates_since(used) == []
     monkeypatch.setitem(policy.BY_ID["get"], "version", used["get"] + 1)
     assert [u["id"] for u in policy.updates_since(used)] == ["get"]
+
+
+def test_tenant_gains_stop_when_the_lease_ends():
+    owner = run(site={"ownership": "owner"})[1]
+    tenant = run(site={"ownership": "tenant", "landlord_agrees": "yes", "lease_years_left": 12})[1]
+    for id_ in ("buy", "loan", "lease", "self_use"):
+        assert option(tenant, id_)["counted_years"] == 12
+        assert option(tenant, id_)["lifetime_rm"] < option(owner, id_)["lifetime_rm"]
+
+
+def test_short_lease_does_not_recommend_paying_for_a_system():
+    _, c = run(site={"ownership": "tenant", "landlord_agrees": "yes", "lease_years_left": 3, "cash_budget_rm": 9_000_000})
+    assert option(c, "buy")["state"] == "stop"
+    assert option(c, "loan")["state"] == "stop"
+    assert c["best_id"] == "lease"

@@ -94,14 +94,17 @@ def _report_out(r: Report) -> ReportOut:
     return ReportOut.model_validate(r).model_copy(update={"policy_updates": updates})
 
 
+def _check_fits_roof(b: Building, layout: LayoutIn) -> None:
+    if b.footprint_m2 and layout.panels * PANEL_SURFACE_M2 > b.footprint_m2:
+        raise HTTPException(422, "This design has more panels than the roof can hold.")
+
+
 def _make_report(db: Session, b: Building, inputs: dict, bill_id: int | None, user_id: int | None) -> ReportOut:
     """Run the whole analysis and store it. Reports are never changed, only followed by new ones."""
     roof = roof_service.assess(db, b)
     layout = inputs.get("layout")
     design_kwp, shade = None, 0.0
     if layout:
-        if b.footprint_m2 and layout["panels"] * PANEL_SURFACE_M2 > b.footprint_m2:
-            raise HTTPException(422, "This design has more panels than the roof can hold.")
         design_kwp = round(layout["panels"] * tariffs.PANEL_WATT / 1000, 2)
         shade = layout["shade_loss"]
     tariff_code, kwh, profile = inputs["tariff_code"], inputs["monthly_kwh"], inputs["profile"]
@@ -140,6 +143,14 @@ def create_report(body: ReportIn, db: Session = Depends(get_db),
         tariff_code, kwh, md = body.tariff_code, body.monthly_kwh, body.max_demand_kw
     inputs = {"tariff_code": tariff_code, "monthly_kwh": kwh, "max_demand_kw": md, "profile": body.profile,
               "site": body.site.model_dump(), "layout": body.layout.model_dump() if body.layout else None}
+    if body.layout:
+        _check_fits_roof(b, body.layout)
+        # The roof was drawn before we knew the bill, so bring it down to what Solar ATAP allows and say so.
+        allowed = savings.atap_limit(md, kwh, body.profile)["max_kwp"]
+        most = max(1, math.floor(allowed * 1000 / tariffs.PANEL_WATT))
+        if body.layout.panels > most:
+            inputs["design_reduced_from"] = body.layout.panels
+            inputs["layout"].update(panels=most, target_panels=most)
     return _make_report(db, b, inputs, body.bill_id, user.id if user else None)
 
 
@@ -147,7 +158,9 @@ def create_report(body: ReportIn, db: Session = Depends(get_db),
 def redesign(public_id: str, body: LayoutIn, db: Session = Depends(get_db)):
     """Same business, new roof design. The original report stays as it was."""
     old = _report(db, public_id)
+    _check_fits_roof(old.building, body)
     inputs = {"site": {}, **old.inputs, "layout": body.model_dump(), "redesign_of": public_id}
+    inputs.pop("design_reduced_from", None)
     return _make_report(db, old.building, inputs, old.bill_id, old.user_id)
 
 

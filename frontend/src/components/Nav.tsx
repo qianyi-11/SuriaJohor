@@ -17,12 +17,13 @@ export default function Nav() {
   const path = usePathname();
   const links = [
     { href: "/map", label: t("nav_map") },
+    { href: "/policies", label: t("nav_policies") },
     { href: "/installers", label: t("nav_installers") },
     { href: "/dashboard", label: t("nav_dashboard") },
     ...(user?.role === "installer" ? [{ href: "/installer", label: t("nav_leads") }] : []),
   ];
   return (
-    <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/90 backdrop-blur">
+    <header className="print:hidden sticky top-0 z-30 border-b border-slate-200 bg-white/90 backdrop-blur">
       <div className="mx-auto flex max-w-7xl items-center gap-6 px-4 py-3">
         <Link href="/" className="flex items-center gap-2 font-semibold text-slate-900">
           <span className="grid h-8 w-8 place-items-center rounded-lg bg-amber-500 text-lg">☀</span>

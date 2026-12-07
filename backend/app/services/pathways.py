@@ -5,7 +5,7 @@ Every option gets a short list of checks with one of three answers:
   todo  possible, but someone must do something first
   stop  this option does not work with the facts given
 The order is simple and explainable: drop options with a "stop", then sort by the
-owner's own goal. No hidden score and no AI.
+owner's own goal. Options with unconfirmed rules come last. No hidden score and no AI.
 """
 from __future__ import annotations
 
@@ -101,11 +101,11 @@ def _roof_options(tariff_code: str, monthly_kwh: float, profile: str, sun: list[
     out = []
 
     buy = results["options"]["purchase"]
-    out.append({"id": "buy", "policy_ids": ["atap", "tariff"], "upfront_rm": buy["capex_rm"],
+    out.append(_within_lease({"id": "buy", "policy_ids": ["atap", "tariff"], "upfront_rm": buy["capex_rm"],
                 "year1_rm": round(y1["saving_rm"] - buy["capex_rm"] * T.OM_RATE),
                 "lifetime_rm": buy["lifetime_net_saving_rm"], "npv_rm": buy["npv_rm"],
                 "payback_years": buy["payback_years"], "commit_years": None,
-                "checks": roof + _property_checks(site, buy["payback_years"]) + [_cash_check(buy["capex_rm"], budget)]})
+                "checks": roof + _property_checks(site, buy["payback_years"]) + [_cash_check(buy["capex_rm"], budget)]}, buy["cashflow_rm"], site))
 
     self_funding = results["loan_terms"]["self_funding_years"]
     years = self_funding or T.LOAN_TERMS[-1]
@@ -117,32 +117,51 @@ def _roof_options(tariff_code: str, monthly_kwh: float, profile: str, sun: list[
                        f"Even over {years} years you pay about RM{-loan['monthly_net_rm']:,} a month more than you save.",
                        "Check that your cash flow can carry this, or draw a smaller system.", "You")
     bank = _check("bank", "todo", "A bank must approve the loan.", "Prepare the document list below.", "Bank", "green_loan")
-    out.append({"id": "loan", "policy_ids": ["atap", "tariff", "green_loan"], "upfront_rm": 0,
+    owed = max(years - int(years if site.get("lease_years_left") is None else site["lease_years_left"]), 0) * 12 * loan["monthly_instalment_rm"]
+    out.append(_within_lease({"id": "loan", "policy_ids": ["atap", "tariff", "green_loan"], "upfront_rm": 0,
                 "year1_rm": loan["monthly_net_rm"] * 12, "lifetime_rm": loan["lifetime_net_saving_rm"],
                 "npv_rm": loan["npv_rm"], "payback_years": None, "commit_years": years,
-                "checks": roof + _property_checks(site, years) + [money, bank]})
+                "checks": roof + _property_checks(site, years) + [money, bank]}, loan["cashflow_rm"], site, owed))
 
     lease = results["options"]["lease"]
     contract = _check("contract", "todo", f"You sign for about {lease['term_years']} years.",
                       "Compare the price, yearly increase and exit terms from two or more companies.", "You")
-    out.append({"id": "lease", "policy_ids": ["atap", "tariff"], "upfront_rm": 0,
+    out.append(_within_lease({"id": "lease", "policy_ids": ["atap", "tariff"], "upfront_rm": 0,
                 "year1_rm": lease["yearly_saving_rm"], "lifetime_rm": lease["term_saving_rm"],
                 "npv_rm": lease["npv_rm"], "payback_years": None, "commit_years": lease["term_years"],
                 "checks": roof + _property_checks(site, lease["term_years"])
-                + [_check("money", "ok", "The solar company pays for the system."), contract]})
+                + [_check("money", "ok", "The solar company pays for the system."), contract]}, lease["cashflow_rm"], site))
 
     # Self-use only: same roof, no export credit, and not tied to the ATAP entry rules.
     y_self = savings.first_year(tariff_code, kwp, sun, monthly_kwh, profile, shade, export=False)
     solo = savings.purchase_case(kwp, y_self)
     rules = _check("rules", "todo", "We could not confirm the latest self-consumption rules on size and batteries.",
                    "Check the latest Energy Commission guideline.", "Installer", "selco")
-    out.append({"id": "self_use", "policy_ids": ["selco", "tariff"], "upfront_rm": solo["capex_rm"],
+    out.append(_within_lease({"id": "self_use", "policy_ids": ["selco", "tariff"], "upfront_rm": solo["capex_rm"],
                 "year1_rm": round(y_self["saving_rm"] - solo["capex_rm"] * T.OM_RATE),
                 "lifetime_rm": solo["lifetime_net_saving_rm"], "npv_rm": solo["npv_rm"],
                 "payback_years": solo["payback_years"], "commit_years": None,
                 "checks": [rules, _structure()] + _property_checks(site, solo["payback_years"])
-                + [_cash_check(solo["capex_rm"], budget)]})
+                + [_cash_check(solo["capex_rm"], budget)]}, solo["cashflow_rm"], site))
     return out
+
+
+def _within_lease(o: dict, flows: list[int], site: dict, debt_after: float = 0.0) -> dict:
+    """A tenant only gains while they are still in the building, so stop counting when the lease ends."""
+    left = site.get("lease_years_left")
+    o["counted_years"] = T.LIFETIME_YEARS if o["id"] != "lease" else T.PPA_TERM_YEARS
+    if site.get("ownership") != "tenant" or left is None or left >= o["counted_years"]:
+        return o
+    years = int(left)
+    kept = list(flows[:years + 1])
+    kept[-1] -= debt_after
+    o.update(counted_years=years, lifetime_rm=round(sum(kept)), npv_rm=round(savings.npv(kept)))
+    if o["payback_years"] is not None and o["payback_years"] > left:
+        o["payback_years"] = None
+    if o["lifetime_rm"] <= 0:
+        o["checks"].append(_check("worth", "stop", f"You would not earn the cost back in the {left:g} years left on your lease.",
+                                  "Extend the lease first, or choose an option with no upfront cost.", "You"))
+    return o
 
 
 def _green_tariff(monthly_kwh: float) -> dict:
@@ -155,7 +174,7 @@ def _green_tariff(monthly_kwh: float) -> dict:
     else:
         quota = _check("quota", "stop", "You use less than one 1,000 kWh block a month.", policy_id="get")
     return {"id": "green_tariff", "policy_ids": ["get"], "upfront_rm": 0, "year1_rm": -round(premium),
-            "lifetime_rm": None, "npv_rm": None, "payback_years": None, "commit_years": 3, "green_kwh_per_year": kwh,
+            "lifetime_rm": None, "npv_rm": None, "payback_years": None, "commit_years": 3, "counted_years": None, "green_kwh_per_year": kwh,
             "checks": [
                 _check("roof", "ok", "No roof, landlord consent or installation needed."), quota,
                 _check("afa", "todo",
@@ -178,7 +197,8 @@ def compare(tariff_code: str, monthly_kwh: float, profile: str, monthly_yield: l
 
     def key(o: dict):
         value = o["npv_rm"] if o["npv_rm"] is not None else -1e12
-        blocked = o["state"] == "stop"
+        # An option whose rules we could not confirm never outranks one we could.
+        blocked = (o["state"] == "stop", o["id"] == "self_use")
         if goal == "no_upfront":
             return blocked, o["upfront_rm"] > 0, o["id"] == "loan" and o["year1_rm"] < 0, -value
         if goal == "green_fast":

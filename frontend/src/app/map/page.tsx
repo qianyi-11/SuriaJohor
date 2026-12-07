@@ -94,6 +94,7 @@ export default function MapPage() {
                     </div>
                     <p className="text-xs text-slate-500">{roof.method === "google_solar" ? t("roof_method_g") : t("roof_method_fp")}</p>
                     <LinkButton href={`/report/new?building=${building.id}`} className="w-full">{t("roof_cta")} →</LinkButton>
+                    {building.footprint && <LinkButton href={`/design/${building.id}`} variant="ghost" className="w-full">{t("ds_open")}</LinkButton>}
                   </>
                 )}
               </div>

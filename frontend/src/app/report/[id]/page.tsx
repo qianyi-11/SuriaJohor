@@ -1,11 +1,18 @@
 "use client";
+import dynamic from "next/dynamic";
 import { useParams } from "next/navigation";
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useMemo, useState } from "react";
 
-import { Badge, Button, Card, ErrorBox, Spinner, Stat } from "@/components/ui";
+import { FinancingCard, PathwaysCard, PolicyNotice } from "@/components/Pathways";
+import { Badge, Button, Card, ErrorBox, LinkButton, Spinner, Stat } from "@/components/ui";
 import { api, type Match, type MonthRow, type Report } from "@/lib/api";
 import { MONTHS, num, rm } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
+import { layoutRoof, type Obstacle } from "@/lib/roof";
+import { useSite } from "@/lib/useSite";
+
+const RoofScene = dynamic(() => import("@/components/RoofScene"), { ssr: false });
+const NO_OBSTACLES: Obstacle[] = [];
 
 function MonthlyChart({ months, selfLabel, exportLabel }: { months: MonthRow[]; selfLabel: string; exportLabel: string }) {
   const max = Math.max(...months.map((m) => m.solar_kwh), 1);
@@ -60,6 +67,27 @@ function QuoteForm({ reportId, installer, onDone }: { reportId: string; installe
   );
 }
 
+function RoofCard({ report }: { report: Report }) {
+  const { t } = useI18n();
+  const site = useSite(report.building);
+  const saved = report.inputs.layout;
+  const layout = useMemo(() => (site ? layoutRoof(site.outline, report.building.lat,
+    saved ?? { setback_m: 1, walkway_every: 10, obstacles: [], removed: [], target_panels: report.results.panels }) : null), [site, saved, report]);
+  if (!site || !layout) return null;
+  return (
+    <Card className="overflow-hidden p-0!">
+      <div className="h-[380px]">
+        <RoofScene outline={site.outline} neighbours={site.neighbours} lat={report.building.lat} height={saved?.height_m ?? 9} layout={layout}
+          obstacles={saved?.obstacles ?? NO_OBSTACLES} month={2} hour={10} label={t("ds_title")} />
+      </div>
+      <div className="flex flex-wrap items-center justify-between gap-3 p-4 text-sm">
+        <span className="text-slate-600">{num(layout.panels.length)} {t("roof_panels")}{report.results.shade_loss_pct ? ` · ${num(report.results.shade_loss_pct, 1)}% ${t("ds_shade_loss")}` : ""} · {t("ds_heights")}</span>
+        <LinkButton href={`/design/${report.building.id}?report=${report.public_id}`} variant="dark" className="print:hidden">{t("ds_edit")}</LinkButton>
+      </div>
+    </Card>
+  );
+}
+
 function ReportView() {
   const { t } = useI18n();
   const { id } = useParams<{ id: string }>();
@@ -92,21 +120,33 @@ function ReportView() {
           <p className="text-sm text-slate-500">{report.building.name ?? `${t("roof_unnamed")} #${report.building.id}`} · {r.tariff_label} · {r.profile_label}</p>
           <h1 className="text-2xl font-semibold">{t("new_title")}</h1>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2 print:hidden">
           <a href={`https://wa.me/?text=${encodeURIComponent(shareText)}`} target="_blank" rel="noreferrer"
             className="rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-500">{t("rep_share")}</a>
+          <Button variant="dark" onClick={() => window.print()}>{t("rep_pdf")}</Button>
           <Button variant="ghost" onClick={() => { navigator.clipboard.writeText(url); setCopied(true); }}>{copied ? "✓" : t("rep_copy")}</Button>
         </div>
       </div>
 
       <Card className="grid grid-cols-2 gap-6 md:grid-cols-4">
-        <Stat value={`${num(r.recommended_kwp, 0)} kWp`} label={`${t("rep_recommended")} · ${num(r.panels)} ${t("roof_panels")}`} />
+        <Stat value={`${num(r.recommended_kwp, 0)} kWp`} label={`${report.inputs.layout ? t("rep_design") : t("rep_recommended")} · ${num(r.panels)} ${t("roof_panels")}`} />
         <Stat value={rm(r.year1.monthly_saving_rm)} label={`${t("rep_saving")} · ${num(r.year1.bill_reduction_pct, 0)}% ${t("rep_bill_cut")}`} accent />
         <Stat value={`${purchase.payback_years ?? "–"} ${t("rep_years")}`} label={t("rep_payback")} />
         <Stat value={num(r.co2_tonnes_per_year, 0)} label={t("rep_co2")} />
       </Card>
 
-      <div>
+      {report.inputs.design_reduced_from && (
+        <p role="status" className="rounded-xl bg-amber-50 p-3 text-sm text-amber-950 ring-1 ring-amber-300">{t("rep_reduced")} {num(report.inputs.design_reduced_from)} → {num(r.panels)} {t("roof_panels")}</p>
+      )}
+      {r.atap_limit && r.limited_by === "atap" && (
+        <p className="text-sm text-slate-600">{t("rep_limited")} {num(r.atap_limit.max_kwp, 0)} kWp{r.atap_limit.max_demand_source === "estimated" ? ` (${t("ds_estimated")})` : ""}. {t("rep_roof_fits")} {num(r.roof_max_kwp, 0)} kWp.</p>
+      )}
+      {report.building.footprint && r.pathways && <RoofCard report={report} />}
+      {r.pathways && <PathwaysCard data={r.pathways} />}
+      {r.financing && <FinancingCard data={r.financing} reportId={report.public_id} />}
+      {r.pathways && <PolicyNotice updates={report.policy_updates} />}
+
+      {!r.pathways && <div>
         <h2 className="mb-3 text-lg font-semibold">{t("rep_options")}</h2>
         <div className="grid gap-4 md:grid-cols-3">
           <Card>
@@ -137,14 +177,14 @@ function ReportView() {
             </dl>
           </Card>
         </div>
-      </div>
+      </div>}
 
       <Card>
         <h2 className="mb-4 font-semibold">{t("rep_monthly")}</h2>
         <MonthlyChart months={r.year1.months} selfLabel={`${t("rep_self")} · ${r.year1.self_consumption_pct}%`} exportLabel={t("rep_export")} />
       </Card>
 
-      <Card>
+      <Card className="print:hidden">
         <h2 className="font-semibold">{t("rep_installers")}</h2>
         <div className="mt-3 divide-y divide-slate-100">
           {matches.length === 0 && <p className="text-sm text-slate-500">—</p>}
@@ -176,7 +216,7 @@ function ReportView() {
           <li>Roof: {r.roof_method === "google_solar" ? "Google Solar API roof scan" : "estimated from building outline (65% usable), confirmed on site by the installer"}; up to {num(r.roof_max_kwp)} kWp.</li>
           <li>Solar yield: PVGIS v5.3 for this location, 10° tilt, 14% system losses.</li>
           <li>Solar used on site saves the full tariff (energy + capacity + network + AFA {a.afa_rm_kwh} RM/kWh) plus the {(a.kwtbb_rate * 100).toFixed(1)}% KWTBB levy.</li>
-          <li>Surplus exported under Solar ATAP is credited at an average SMP of RM{a.smp_rm_kwh}/kWh, same month only.</li>
+          <li>Surplus exported under Solar ATAP is credited at an average SMP of RM{a.smp_rm_kwh}/kWh, same month only, for the first 10 years.</li>
           <li>System sized for at least 70% self-use. Cost {rm(purchase.capex_rm)} ({rm(purchase.capex_rm / r.recommended_kwp)}/kWp), O&amp;M {(a.om_rate * 100).toFixed(0)}%/yr, {(a.degradation * 100).toFixed(1)}%/yr panel degradation, inverter replacement in year 12.</li>
           <li>Lease: {(a.ppa_discount * 100).toFixed(0)}% discount on the solar value for {a.ppa_term_years} years. Loan: {(a.loan_rate * 100).toFixed(1)}% over {a.loan_years} years.</li>
           <li>Tariffs as of {a.as_of}. Indicative — installers confirm with a site visit and a firm quote.</li>
