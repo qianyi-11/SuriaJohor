@@ -15,6 +15,9 @@ from .routers import core, solar
 logging.basicConfig(level=logging.INFO)
 settings = get_settings()
 
+if settings.environment == "production" and settings.jwt_secret == type(settings).model_fields["jwt_secret"].default:
+    raise RuntimeError("Set JWT_SECRET to a long random value before running in production.")
+
 Base.metadata.create_all(engine)
 
 app = FastAPI(

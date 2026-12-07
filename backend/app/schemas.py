@@ -90,11 +90,52 @@ class BillOut(Orm):
     billing_period: str | None
     extracted: dict
     created_at: datetime
+    access_token: str = ""
+
+
+class SiteIn(BaseModel):
+    """What the owner tells us about the business. Everything is optional: unknown stays unknown."""
+
+    ownership: Literal["owner", "tenant"] | None = None
+    landlord_agrees: Literal["yes", "no", "asking"] | None = None
+    lease_years_left: float | None = Field(default=None, ge=0, le=99)
+    multi_tenant: bool | None = None
+    own_generator: bool | None = None
+    existing_scheme: bool | None = None
+    cash_budget_rm: float | None = Field(default=None, ge=0, le=1_000_000_000)
+    goal: Literal["save_most", "no_upfront", "green_fast"] = "save_most"
+
+
+class ObstacleIn(BaseModel):
+    """A thing on the roof, in metres east (x) and north (y) of the roof centre."""
+
+    kind: Literal["tank", "unit", "skylight", "block"] = "block"
+    x: float = Field(ge=-2000, le=2000)
+    y: float = Field(ge=-2000, le=2000)
+    w: float = Field(gt=0, le=200)
+    d: float = Field(gt=0, le=200)
+    h: float = Field(ge=0, le=50)
+
+
+class LayoutIn(BaseModel):
+    """A design from the 3D roof designer."""
+
+    panels: int = Field(ge=1, le=60_000)
+    shade_loss: float = Field(default=0, ge=0, le=0.8)
+    height_m: float = Field(default=9, gt=0, le=100)
+    setback_m: float = Field(default=1, ge=0, le=10)
+    walkway_every: int = Field(default=10, ge=0, le=50)
+    target_panels: int | None = Field(default=None, ge=1, le=60_000)
+    obstacles: list[ObstacleIn] = Field(default_factory=list, max_length=60)
+    removed: list[str] = Field(default_factory=list, max_length=5000)
 
 
 class ReportIn(BaseModel):
     building_id: int
     bill_id: int | None = None
+    bill_token: str | None = None
+    site: SiteIn = Field(default_factory=SiteIn)
+    layout: LayoutIn | None = None
     # Used when no bill is attached:
     tariff_code: TariffCode = "LV_GENERAL"
     monthly_kwh: float | None = Field(default=None, gt=0)
@@ -110,6 +151,7 @@ class ReportOut(Orm):
     recommended_kwp: float
     annual_saving_rm: float
     created_at: datetime
+    policy_updates: list[dict] = Field(default_factory=list)
 
 
 class InstallerOut(Orm):

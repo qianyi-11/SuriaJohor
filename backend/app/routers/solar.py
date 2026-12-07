@@ -7,19 +7,21 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
 from .. import tariffs
-from ..auth import current_user_optional, require_role
+from ..auth import bill_token_matches, create_bill_token, current_user_optional, require_role
 from ..config import get_settings
 from ..db import get_db
 from ..models import ApiUsage, Bill, Building, Installer, Park, QuoteRequest, Report, RoofAssessment, User
-from ..schemas import (BillIn, BillOut, InstallerOut, LeadOut, MatchOut, QuoteIn, QuoteOut, QuoteStatusIn,
-                       ReportIn, ReportOut)
+from ..schemas import (BillIn, BillOut, InstallerOut, LayoutIn, LeadOut, MatchOut, QuoteIn, QuoteOut,
+                       QuoteStatusIn, ReportIn, ReportOut)
+from ..services import pathways, policy
 from ..services import roof as roof_service
 from ..services import savings
-from ..services.bill_reader import BillReadError, read_bill
-from ..services.usage_guard import used_today
+from ..services.bill_reader import SUPPORTED_MEDIA, BillReadError, read_bill
+from ..services.usage_guard import QuotaExceeded, consume, used_today
 
 router = APIRouter()
 MAX_UPLOAD_BYTES = 8 * 1024 * 1024
+PANEL_SURFACE_M2 = 2.28 * 1.13  # one 550 W panel; a design can never be larger than the roof
 
 
 # ---------- bills ----------
@@ -38,13 +40,28 @@ def _normalise(fields: dict) -> dict:
             "billing_period": fields.get("billing_period")}
 
 
+def _bill_out(db: Session, bill: Bill) -> BillOut:
+    db.add(bill)
+    db.commit()
+    db.refresh(bill)
+    return BillOut.model_validate(bill).model_copy(update={"access_token": create_bill_token(bill.id)})
+
+
 @router.post("/bills/read", response_model=BillOut, tags=["bills"])
-async def read_bill_upload(file: UploadFile = File(...), db: Session = Depends(get_db),
-                           user: User | None = Depends(current_user_optional)):
+def read_bill_upload(file: UploadFile = File(...), db: Session = Depends(get_db),
+                     user: User | None = Depends(current_user_optional)):
     """Upload a TNB bill photo or PDF; Claude reads it. The image is not stored."""
-    content = await file.read()
+    if file.content_type not in SUPPORTED_MEDIA:
+        raise HTTPException(422, "Upload a photo (JPG or PNG) or a PDF.")
+    content = file.file.read(MAX_UPLOAD_BYTES + 1)
     if len(content) > MAX_UPLOAD_BYTES:
         raise HTTPException(413, "File too large (max 8 MB)")
+    s = get_settings()
+    if s.anthropic_api_key:
+        try:
+            consume(db, "claude_bill_reading", s.claude_daily_cap)
+        except QuotaExceeded:
+            raise HTTPException(429, "The AI bill reader has reached today's limit. Enter the numbers manually.")
     try:
         fields, method = read_bill(content, file.content_type or "")
     except BillReadError as e:
@@ -54,21 +71,13 @@ async def read_bill_upload(file: UploadFile = File(...), db: Session = Depends(g
     norm = _normalise(fields)
     if norm["monthly_kwh"] <= 0:
         raise HTTPException(422, "Couldn't find the kWh on this bill. Enter it manually.")
-    bill = Bill(user_id=user.id if user else None, method=method, extracted=fields, **norm)
-    db.add(bill)
-    db.commit()
-    db.refresh(bill)
-    return bill
+    return _bill_out(db, Bill(user_id=user.id if user else None, method=method, extracted=fields, **norm))
 
 
 @router.post("/bills", response_model=BillOut, tags=["bills"])
 def create_bill(body: BillIn, db: Session = Depends(get_db),
                 user: User | None = Depends(current_user_optional)):
-    bill = Bill(user_id=user.id if user else None, method="manual", extracted={}, **body.model_dump())
-    db.add(bill)
-    db.commit()
-    db.refresh(bill)
-    return bill
+    return _bill_out(db, Bill(user_id=user.id if user else None, method="manual", extracted={}, **body.model_dump()))
 
 
 # ---------- reports ----------
@@ -80,42 +89,77 @@ def _report(db: Session, public_id: str) -> Report:
     return r
 
 
+def _report_out(r: Report) -> ReportOut:
+    updates = policy.updates_since(r.results.get("policy_versions"))
+    return ReportOut.model_validate(r).model_copy(update={"policy_updates": updates})
+
+
+def _make_report(db: Session, b: Building, inputs: dict, bill_id: int | None, user_id: int | None) -> ReportOut:
+    """Run the whole analysis and store it. Reports are never changed, only followed by new ones."""
+    roof = roof_service.assess(db, b)
+    layout = inputs.get("layout")
+    design_kwp, shade = None, 0.0
+    if layout:
+        if b.footprint_m2 and layout["panels"] * PANEL_SURFACE_M2 > b.footprint_m2:
+            raise HTTPException(422, "This design has more panels than the roof can hold.")
+        design_kwp = round(layout["panels"] * tariffs.PANEL_WATT / 1000, 2)
+        shade = layout["shade_loss"]
+    tariff_code, kwh, profile = inputs["tariff_code"], inputs["monthly_kwh"], inputs["profile"]
+    sun = roof.details["monthly_kwh_per_kwp"]
+    results = savings.analyse(tariff_code, kwh, inputs["max_demand_kw"], profile, roof.max_kwp, sun,
+                              design_kwp=design_kwp, shade_loss=shade)
+    results["pathways"] = pathways.compare(tariff_code, kwh, profile, sun, results, inputs["site"], shade)
+    results["financing"] = pathways.financing(results)
+    results["policy_versions"] = policy.versions()
+    results["assumptions"] = tariffs.assumptions()
+    results["roof_method"] = roof.method
+    report = Report(public_id=secrets.token_urlsafe(6), building_id=b.id, bill_id=bill_id, user_id=user_id,
+                    inputs=inputs, results=results, recommended_kwp=results.get("recommended_kwp", 0),
+                    annual_saving_rm=results.get("year1", {}).get("saving_rm", 0))
+    db.add(report)
+    db.commit()
+    return _report_out(_report(db, report.public_id))
+
+
 @router.post("/reports", response_model=ReportOut, tags=["reports"])
 def create_report(body: ReportIn, db: Session = Depends(get_db),
                   user: User | None = Depends(current_user_optional)):
     b = db.get(Building, body.building_id, options=[selectinload(Building.roof)])
     if b is None:
         raise HTTPException(404, "Building not found")
-    roof = roof_service.assess(db, b)
-
     if body.bill_id:
         bill = db.get(Bill, body.bill_id)
-        if bill is None:
+        mine = bill is not None and (bill_token_matches(body.bill_token, bill.id)
+                                     or (user is not None and bill.user_id == user.id))
+        if not mine:
             raise HTTPException(404, "Bill not found")
         tariff_code, kwh, md = bill.tariff_code, bill.monthly_kwh, bill.max_demand_kw
     else:
         if not body.monthly_kwh:
             raise HTTPException(422, "Upload a bill or enter monthly kWh")
         tariff_code, kwh, md = body.tariff_code, body.monthly_kwh, body.max_demand_kw
-
-    results = savings.analyse(tariff_code, kwh, md, body.profile, roof.max_kwp,
-                              roof.details["monthly_kwh_per_kwp"])
-    results["assumptions"] = tariffs.assumptions()
-    results["roof_method"] = roof.method
     inputs = {"tariff_code": tariff_code, "monthly_kwh": kwh, "max_demand_kw": md, "profile": body.profile,
-              "bill_id": body.bill_id}
-    report = Report(public_id=secrets.token_urlsafe(6), building_id=b.id, bill_id=body.bill_id,
-                    user_id=user.id if user else None, inputs=inputs, results=results,
-                    recommended_kwp=results.get("recommended_kwp", 0),
-                    annual_saving_rm=results.get("year1", {}).get("saving_rm", 0))
-    db.add(report)
-    db.commit()
-    return _report(db, report.public_id)
+              "site": body.site.model_dump(), "layout": body.layout.model_dump() if body.layout else None}
+    return _make_report(db, b, inputs, body.bill_id, user.id if user else None)
+
+
+@router.post("/reports/{public_id}/redesign", response_model=ReportOut, tags=["reports"])
+def redesign(public_id: str, body: LayoutIn, db: Session = Depends(get_db)):
+    """Same business, new roof design. The original report stays as it was."""
+    old = _report(db, public_id)
+    inputs = {"site": {}, **old.inputs, "layout": body.model_dump(), "redesign_of": public_id}
+    return _make_report(db, old.building, inputs, old.bill_id, old.user_id)
 
 
 @router.get("/reports/{public_id}", response_model=ReportOut, tags=["reports"])
 def get_report(public_id: str, db: Session = Depends(get_db)):
-    return _report(db, public_id)
+    return _report_out(_report(db, public_id))
+
+
+@router.get("/policies", tags=["meta"])
+def list_policies():
+    """Every policy we rely on, with its version and the day it was last checked."""
+    return policy.POLICIES
 
 
 # ---------- installers ----------
@@ -225,6 +269,8 @@ def dashboard(db: Session = Depends(get_db)):
         "google_solar_daily_cap": s.google_solar_daily_cap,
         "google_configured": bool(s.google_maps_api_key),
         "claude_configured": bool(s.anthropic_api_key),
+        "claude_today": used_today(db, "claude_bill_reading"),
+        "claude_daily_cap": s.claude_daily_cap,
     }
     return {
         "funnel": [

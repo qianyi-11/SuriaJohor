@@ -6,7 +6,7 @@ the rules. Rates are Peninsular Malaysia base tariff, Regulatory Period 4
 (1 Jul 2025 - 31 Dec 2027).
 """
 
-AS_OF = "2026-11-27"
+AS_OF = "2026-12-07"
 
 # sen -> RM
 SEN = 0.01
@@ -59,6 +59,17 @@ PEAK_END_HOUR = 22
 # Average SMP figure below is indicative and must be refreshed from ST data.
 SMP_RM_KWH = 0.203
 
+# Solar ATAP limits for businesses (Guidelines for Solar ATAP, paragraphs 4.1, 8.3-8.5, 12 and 14):
+#   inverter output <= 100% of the average maximum demand over the last 12 months, never above 1,000 kW;
+#   credited export per month <= kWac x 5 h x days, and <= the energy bought from TNB that month;
+#   the arrangement ends after 10 years (then self-use only).
+ATAP_MAX_KWAC = 1000.0
+ATAP_TERM_YEARS = 10
+ATAP_MAQ_HOURS = 5.0
+ATAP_STUDY_KWAC = 72.0    # a Connection Assessment Study is needed above this size
+# Panels (kWp) per kW of inverter. Typical design value; the installer confirms it.
+DC_AC_RATIO = 1.2
+
 # Installed cost of rooftop solar (RM per kWp, turnkey). Indicative 2026 market
 # ranges for C&I rooftop in Malaysia; installers replace these with real quotes.
 CAPEX_TIERS_RM_PER_KWP = [
@@ -84,16 +95,18 @@ USABLE_ROOF_SHARE = 0.65  # share of footprint usable after edges, skylights, pl
 PPA_DISCOUNT = 0.15
 PPA_TERM_YEARS = 15
 
-# Green financing (e.g. via GTFS-participating banks). Indicative terms.
+# Bank financing. Indicative terms, not an offer.
 LOAN_RATE = 0.055
 LOAN_YEARS = 5
+LOAN_TERMS = (5, 7, 10)
 
-# Grid emission factor, Peninsular Malaysia (tCO2/MWh). Indicative.
-GRID_EF_KG_PER_KWH = 0.758
+# Grid emission factor, Peninsular Malaysia 2024 (provisional), Energy Commission.
+GRID_EF_KG_PER_KWH = 0.740
 
 SOURCES = [
     {"item": "RP4 tariff structure and LV rates", "url": "https://www.mytnb.com.my/tariff/index.html"},
     {"item": "Solar ATAP guidelines (SEDA)", "url": "https://www.seda.gov.my/reportal/wp-content/uploads/2025/12/GUIDELINES-FOR-SOLAR-ACCELERATED.pdf"},
+    {"item": "Grid emission factor 2022-2024 (Energy Commission)", "url": "https://myenergystats.st.gov.my/documents/d/guest/grid-emission-factor-gef-in-malaysia-2022-2024-provisional-"},
     {"item": "Solar yield (PVGIS v5.3, ERA5)", "url": "https://re.jrc.ec.europa.eu/pvg_tools/en/"},
 ]
 
@@ -124,6 +137,9 @@ def assumptions() -> dict:
         "ppa_term_years": PPA_TERM_YEARS,
         "loan_rate": LOAN_RATE,
         "loan_years": LOAN_YEARS,
+        "atap_max_kwac": ATAP_MAX_KWAC,
+        "atap_term_years": ATAP_TERM_YEARS,
+        "dc_ac_ratio": DC_AC_RATIO,
         "grid_ef_kg_per_kwh": GRID_EF_KG_PER_KWH,
         "sources": SOURCES,
     }

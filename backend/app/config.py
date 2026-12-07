@@ -32,6 +32,8 @@ class Settings(BaseSettings):
     # Claude API for bill reading. Empty = demo mode with a sample bill result.
     anthropic_api_key: str = ""
     claude_model: str = "claude-opus-5-5"
+    # Our own hard stop on bill readings per day, for everyone together.
+    claude_daily_cap: int = 60
 
     # PVGIS (free, no key).
     pvgis_base_url: str = "https://re.jrc.ec.europa.eu/api/v5_3"
