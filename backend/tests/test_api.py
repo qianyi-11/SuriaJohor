@@ -97,3 +97,11 @@ def test_bigger_panels_give_more_power_from_the_same_count(client):
         assert r["results"]["panels"] == 200
         return r["recommended_kwp"]
     assert (kwp(550), kwp(650)) == (110, 130)
+
+
+def test_the_chosen_panel_grid_is_saved_exactly(client):
+    grid = {"direction": "best", "portrait": True, "shift_u": 0.3712345678901234, "shift_v": 0.425}
+    r = client.post("/reports", json={"building_id": 1, "tariff_code": "MV_GENERAL", "monthly_kwh": 100000, "max_demand_kw": 300,
+                                      "layout": {"panels": 200, **grid}}).json()
+    saved = client.get(f"/reports/{r['public_id']}").json()["inputs"]["layout"]
+    assert {k: saved[k] for k in grid} == grid

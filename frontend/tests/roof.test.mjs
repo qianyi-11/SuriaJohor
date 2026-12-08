@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { inside, kwpOf, layoutRoof, ridgeOf, roofRise, rotate, sunAt, toMetres, wallAngle } from "../src/lib/roof.ts";
+import { bestGrid, inside, kwpOf, layoutRoof, ridgeOf, roofRise, rotate, sunAt, toMetres, wallAngle } from "../src/lib/roof.ts";
 
 const PANEL_U = 2.28, PANEL_V = 1.13;
 
@@ -116,4 +116,33 @@ test("a nearby building shades the roof only if it is taller", () => {
   const l = layoutRoof(box, LAT, { ...base, height_m: 9, neighbour_height_m: 25 }, next);
   const east = l.panels.reduce((a, b) => (a.x > b.x ? a : b)), west = l.panels.reduce((a, b) => (a.x < b.x ? a : b));
   assert.ok(east.shade > west.shade && west.shade > 0);
+});
+
+test("the best grid is never worse, and fits exactly the number it promises", () => {
+  const slanted = [[-25, -12], [22, -12], [30, 4], [8, 15], [-20, 11]];
+  const tank = { kind: "tank", x: 3, y: 1, w: 4, d: 4, h: 3 };
+  let gained = 0;
+  for (const poly of [box, lShape, slanted, turn(slanted, 0.8)]) for (const extra of [{}, { obstacles: [tank] }, { pitch_deg: 8 }, { setback_m: 0 }]) {
+    const s = { ...base, ...extra };
+    const { count, ...grid } = bestGrid(poly, s);
+    const l = layoutRoof(poly, LAT, { ...s, ...grid });
+    assert.equal(l.panels.length, count);
+    for (const p of l.panels) for (const c of corners(p, l.angle, l.size)) assert.ok(inside(c, poly));
+    for (const portrait of [false, true]) {
+      const plain = layoutRoof(poly, LAT, { ...s, portrait }).panels.length;
+      assert.ok(count >= plain);
+      assert.ok(bestGrid(poly, s, portrait).count >= plain);
+      gained += count - plain;
+    }
+  }
+  assert.ok(gained > 0);
+});
+
+test("no start along the wall beats the one the best grid picks", () => {
+  for (const portrait of [false, true]) {
+    const best = bestGrid(lShape, base, portrait);
+    for (let i = 0; i < 100; i++) {
+      assert.ok(layoutRoof(lShape, LAT, { ...base, portrait, shift_u: i / 100, shift_v: best.shift_v }).panels.length <= best.count);
+    }
+  }
 });

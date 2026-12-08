@@ -42,6 +42,8 @@ export interface LayoutInput {
   target_panels: number | null; obstacles: Obstacle[]; removed: string[];
   /** Missing in designs saved before these tools existed. */
   panel_watt?: number; portrait?: boolean; pitch_deg?: number; neighbour_height_m?: number;
+  /** null: keep the saved grid as it is. */
+  direction?: "best" | "long" | "short" | null; shift_u?: number; shift_v?: number;
 }
 export type CheckStatus = "ok" | "todo" | "stop";
 export interface Check { id: string; status: CheckStatus; text: string; action: string | null; who: string | null; policy_id: string | null }

@@ -132,6 +132,10 @@ class LayoutIn(BaseModel):
     portrait: bool = False
     pitch_deg: float = Field(default=0, ge=0, le=15)
     neighbour_height_m: float = Field(default=7, gt=0, le=200)
+    # How the panel grid was chosen, and where it starts (a share of one panel step). None = older design.
+    direction: Literal["best", "long", "short"] | None = None
+    shift_u: float = Field(default=0, ge=0, le=1)
+    shift_v: float = Field(default=0, ge=0, le=1)
 
 
 class ReportIn(BaseModel):

@@ -21,6 +21,9 @@ export interface LayoutSettings {
   target_panels: number | null;
   panel_watt?: number;
   portrait?: boolean;
+  /** Where the panel grid starts, as a share of one panel step along (u) and across (v) the longest wall. */
+  shift_u?: number;
+  shift_v?: number;
   /** Slope of a two-sided roof with its ridge along the longest wall; 0 = flat. */
   pitch_deg?: number;
   height_m?: number;
@@ -149,22 +152,114 @@ function yearOfSun(latDeg: number, angle: number): SunUV[] {
 }
 
 interface Box { u: number; v: number; w: number; d: number; h: number }
+/** The settings that decide where panels can go. */
+export type GridSettings = Pick<LayoutSettings, "setback_m" | "walkway_every" | "obstacles" | "panel_watt" | "pitch_deg">;
+
+/** The rows a roof can have, and where in a row a panel can sit. Everything is in the roof frame. */
+function roofGrid(poly: Pt[], s: GridSettings, portrait: boolean) {
+  const angle = wallAngle(poly);
+  const type = panelType(s.panel_watt);
+  const size = portrait ? { u: type.short, v: type.long } : { u: type.long, v: type.short };
+  const roof = poly.map((p) => rotate(p, -angle));
+  const ridge = ridgeOf(poly, angle).mid;
+  const onRoof = s.obstacles.filter((o) => o.kind !== "tree").map((o) => {
+    const [u, v] = rotate([o.x, o.y], -angle);
+    return { u, v, w: o.w, d: o.d };
+  });
+  const vs = roof.map((p) => p[1]);
+  const uMin = Math.min(...roof.map((p) => p[0])) + s.setback_m;
+  const vMin = Math.min(...vs) + s.setback_m, vMax = Math.max(...vs) - s.setback_m;
+  const stepU = size.u + GAP, stepV = size.v + GAP;
+  const g = Math.max(s.setback_m - 1e-6, 0), c = OBSTACLE_CLEARANCE;
+
+  /** The near side of every row. */
+  const rows = (shiftV: number): number[] => {
+    const out: number[] = [];
+    let v = vMin + shiftV * stepV;
+    for (;;) {
+      // Panels cannot bend over the ridge, so the next row starts on the other side of it.
+      if (s.pitch_deg && v < ridge + RIDGE_GAP && v + size.v > ridge - RIDGE_GAP) v = ridge + RIDGE_GAP;
+      if (v + size.v > vMax) return out;
+      out.push(v);
+      v += stepV + (s.walkway_every > 0 && out.length % s.walkway_every === 0 ? WALKWAY : 0);
+    }
+  };
+
+  /** Every stretch (from, to), ends not included, where the left side of a panel in this row can be. */
+  const spans = (v: number): Pt[] => {
+    const lo = v - g, hi = v + size.v + g;
+    const taken: Pt[] = [];
+    roof.forEach((a, i) => {
+      const b = roof[(i + 1) % roof.length];
+      if (Math.max(a[1], b[1]) < lo || Math.min(a[1], b[1]) > hi) return;
+      // The part of this wall that is beside the row.
+      const at = (y: number) => (a[1] === b[1] ? a[0] : a[0] + ((b[0] - a[0]) * (y - a[1])) / (b[1] - a[1]));
+      const ends = a[1] === b[1] ? [a[0], b[0]]
+        : [at(Math.min(Math.max(a[1], lo), hi)), at(Math.min(Math.max(b[1], lo), hi))];
+      taken.push([Math.min(...ends) - size.u - g, Math.max(...ends) + g]);
+    });
+    for (const b of onRoof) {
+      if (v < b.v + b.d / 2 + c && v + size.v > b.v - b.d / 2 - c) taken.push([b.u - b.w / 2 - c - size.u, b.u + b.w / 2 + c]);
+    }
+    taken.sort((a, b) => a[0] - b[0]);
+    const free: Pt[] = [];
+    let end = Infinity;
+    for (const [from, to] of taken) {
+      if (from > end && inside([(end + from + size.u) / 2, v + size.v / 2], roof)) free.push([end, from]);
+      end = end === Infinity ? to : Math.max(end, to);
+    }
+    return free;
+  };
+  return { angle, type, size, uMin, stepU, rows, spans };
+}
+
+const V_STEPS = 40;
+
+/**
+ * Find the grid start, and the direction if none is given, that fits the most panels.
+ * Along the wall the best start is worked out exactly; across it, 40 starts are tried.
+ * The plain corner start is kept unless another one fits more.
+ */
+export function bestGrid(poly: Pt[], s: GridSettings, direction?: boolean): { portrait: boolean; shift_u: number; shift_v: number; count: number } {
+  let best = { portrait: direction ?? false, shift_u: 0, shift_v: 0, count: -1 };
+  for (const portrait of direction == null ? [false, true] : [direction]) {
+    const { uMin, stepU, rows, spans } = roofGrid(poly, s, portrait);
+    for (let i = 0; i < V_STEPS; i++) {
+      // A stretch always holds its whole number of steps, plus one more panel if the start falls in
+      // the part left over. So the best start is the one that falls in the most left-over parts.
+      let always = 0, now = 0;
+      const turns: Pt[] = [];
+      for (const v of rows(i / V_STEPS)) for (const [a, b] of spans(v)) {
+        const steps = (b - a) / stepU, whole = Math.floor(steps);
+        const from = (((a - uMin) / stepU) % 1 + 1) % 1, to = from + steps - whole;
+        always += whole;
+        turns.push([from, 1], [to % 1, -1]);
+        if (to >= 1) now++;
+      }
+      const tryStart = (shift_u: number, extra: number) => {
+        if (always + extra > best.count) best = { portrait, shift_u, shift_v: i / V_STEPS, count: always + extra };
+      };
+      turns.sort((a, b) => a[0] - b[0] || b[1] - a[1]);
+      // Going round once: `now` is how many left-over parts cover the current start.
+      tryStart(0, now);
+      turns.forEach(([at, change], n) => {
+        now += change;
+        const next = turns[n + 1]?.[0] ?? 1;
+        if (next - at > 1e-6) tryStart((at + next) / 2, now);
+      });
+    }
+  }
+  return best;
+}
 
 /** Fill a roof of any shape with panels, keep clear of edges and obstacles, and work out the shade on each panel. */
 export function layoutRoof(poly: Pt[], latDeg: number, s: LayoutSettings, neighbours: Pt[][] = []): Layout {
-  const angle = wallAngle(poly);
-  const type = panelType(s.panel_watt);
-  const size = s.portrait ? { u: type.short, v: type.long } : { u: type.long, v: type.short };
+  const { angle, type, size, uMin, stepU, rows, spans } = roofGrid(poly, s, s.portrait ?? false);
   const height = s.height_m ?? DEFAULT_HEIGHT;
-  const roof = poly.map((p) => rotate(p, -angle));
-  const ridge = ridgeOf(poly, angle).mid;
-  const onRoof: Box[] = [], tall: Box[] = [];
-  for (const o of s.obstacles) {
+  const tall: Box[] = s.obstacles.map((o) => {
     const [u, v] = rotate([o.x, o.y], -angle);
-    const box = { u, v, w: o.w, d: o.d, h: o.kind === "tree" ? o.h - height : o.h };
-    if (o.kind !== "tree") onRoof.push(box);
-    if (box.h > 0.2) tall.push(box);
-  }
+    return { u, v, w: o.w, d: o.d, h: o.kind === "tree" ? o.h - height : o.h };
+  }).filter((b) => b.h > 0.2);
   const suns = yearOfSun(latDeg, angle);
   const total = suns.reduce((t, x) => t + x.up, 0);
 
@@ -202,29 +297,18 @@ export function layoutRoof(poly: Pt[], latDeg: number, s: LayoutSettings, neighb
     return lost / total;
   };
 
-  const us = roof.map((p) => p[0]), vs = roof.map((p) => p[1]);
-  const uMin = Math.min(...us) + s.setback_m, uMax = Math.max(...us) - s.setback_m;
-  const vMin = Math.min(...vs) + s.setback_m, vMax = Math.max(...vs) - s.setback_m;
   const removed = new Set(s.removed);
   const found: (Panel & { row: number; col: number })[] = [];
-  const g = Math.max(s.setback_m - 1e-6, 0), c = OBSTACLE_CLEARANCE;
-
-  let v = vMin;
-  for (let row = 0; v + size.v <= vMax; row++) {
-    // Panels cannot bend over the ridge, so the next row starts on the other side of it.
-    if (s.pitch_deg && v < ridge + RIDGE_GAP && v + size.v > ridge - RIDGE_GAP) v = ridge + RIDGE_GAP;
-    for (let col = 0; v + size.v <= vMax; col++) {
-      const u = uMin + col * (size.u + GAP);
-      if (u + size.u > uMax) break;
-      const mid: Pt = [u + size.u / 2, v + size.v / 2];
-      if (!inside(mid, roof)) continue;
-      if (roof.some((a, i) => lineHitsBox(a, roof[(i + 1) % roof.length], u - g, v - g, u + size.u + g, v + size.v + g))) continue;
-      if (onRoof.some((b) => u < b.u + b.w / 2 + c && u + size.u > b.u - b.w / 2 - c && v < b.v + b.d / 2 + c && v + size.v > b.v - b.d / 2 - c)) continue;
-      const [x, y] = rotate(mid, angle);
-      found.push({ id: `${row}:${col}`, x, y, row, col, shade: blocked(mid[0], mid[1]) * DIRECT_SHARE });
+  const start = uMin + (s.shift_u ?? 0) * stepU;
+  rows(s.shift_v ?? 0).forEach((v, row) => {
+    for (const [from, to] of spans(v)) {
+      for (let col = Math.max(0, Math.floor((from - start) / stepU) + 1); start + col * stepU < to; col++) {
+        const u = start + col * stepU + size.u / 2, mid = v + size.v / 2;
+        const [x, y] = rotate([u, mid], angle);
+        found.push({ id: `${row}:${col}`, x, y, row, col, shade: blocked(u, mid) * DIRECT_SHARE });
+      }
     }
-    v += size.v + GAP + (s.walkway_every > 0 && (row + 1) % s.walkway_every === 0 ? WALKWAY : 0);
-  }
+  });
 
   let panels = found.filter((p) => !removed.has(p.id));
   if (s.target_panels != null && s.target_panels < panels.length) {

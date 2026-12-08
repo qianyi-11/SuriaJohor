@@ -8,7 +8,7 @@ import { Badge, Button, Card, ErrorBox, LinkButton, Spinner, Stat } from "@/comp
 import { api, type Match, type MonthRow, type Report } from "@/lib/api";
 import { MONTHS, num, rm } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
-import { layoutRoof, type Obstacle } from "@/lib/roof";
+import { bestGrid, layoutRoof, type LayoutSettings, type Obstacle } from "@/lib/roof";
 import { useSite } from "@/lib/useSite";
 
 const RoofScene = dynamic(() => import("@/components/RoofScene"), { ssr: false });
@@ -71,14 +71,19 @@ function RoofCard({ report }: { report: Report }) {
   const { t } = useI18n();
   const site = useSite(report.building);
   const saved = report.inputs.layout;
-  const layout = useMemo(() => (site ? layoutRoof(site.outline, report.building.lat,
-    saved ?? { setback_m: 1, walkway_every: 10, obstacles: [], removed: [], target_panels: report.results.panels }, site.neighbours) : null), [site, saved, report]);
-  if (!site || !layout) return null;
+  const drawn = useMemo(() => {
+    if (!site) return null;
+    const plain: LayoutSettings = { setback_m: 1, walkway_every: 10, obstacles: NO_OBSTACLES, removed: [], target_panels: report.results.panels };
+    const design: LayoutSettings = saved ?? { ...plain, ...bestGrid(site.outline, plain) };
+    return { portrait: design.portrait, layout: layoutRoof(site.outline, report.building.lat, design, site.neighbours) };
+  }, [site, saved, report]);
+  if (!site || !drawn) return null;
+  const { layout, portrait } = drawn;
   return (
     <Card className="overflow-hidden p-0!">
       <div className="h-[380px]">
         <RoofScene outline={site.outline} origin={site.origin} neighbours={site.neighbours} neighbourHeight={saved?.neighbour_height_m}
-          pitch={saved?.pitch_deg} portrait={saved?.portrait} lat={report.building.lat} height={saved?.height_m ?? 9} layout={layout}
+          pitch={saved?.pitch_deg} portrait={portrait} lat={report.building.lat} height={saved?.height_m ?? 9} layout={layout}
           obstacles={saved?.obstacles ?? NO_OBSTACLES} month={2} hour={10} label={t("ds_title")} />
       </div>
       <div className="flex flex-wrap items-center justify-between gap-3 p-4 text-sm">

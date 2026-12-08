@@ -8,7 +8,7 @@ import { Button, ErrorBox, Spinner, Stat } from "@/components/ui";
 import { api, saveDraft, type Building, type LayoutInput, type Report } from "@/lib/api";
 import { MONTHS, num } from "@/lib/format";
 import { useI18n, type TKey } from "@/lib/i18n";
-import { DEFAULT_HEIGHT, DEFAULT_NEIGHBOUR_HEIGHT, OBSTACLE_DEFAULTS, PANEL_TYPES, inside, kwpOf, layoutRoof, rotate, type Obstacle, type ObstacleKind, type Pt } from "@/lib/roof";
+import { DEFAULT_HEIGHT, DEFAULT_NEIGHBOUR_HEIGHT, OBSTACLE_DEFAULTS, PANEL_TYPES, bestGrid, inside, kwpOf, layoutRoof, rotate, type Obstacle, type ObstacleKind, type Pt } from "@/lib/roof";
 import { useSite } from "@/lib/useSite";
 
 const RoofScene = dynamic(() => import("@/components/RoofScene"), { ssr: false });
@@ -18,6 +18,7 @@ type Tool = "look" | "panel" | "measure" | ObstacleKind;
 const START: Design = {
   height_m: DEFAULT_HEIGHT, setback_m: 1, walkway_every: 10, target_panels: null, obstacles: [], removed: [],
   panel_watt: 550, portrait: false, pitch_deg: 0, neighbour_height_m: DEFAULT_NEIGHBOUR_HEIGHT,
+  direction: "best", shift_u: 0, shift_v: 0,
 };
 const KINDS: { kind: ObstacleKind; key: TKey }[] = [
   { kind: "tank", key: "ds_tank" }, { kind: "unit", key: "ds_unit" }, { kind: "skylight", key: "ds_skylight" },
@@ -86,7 +87,8 @@ function Designer({ building, report }: { building: Building; report: Report | n
   const limit = report?.results.atap_limit ?? null;
   const { design, canUndo, canRedo, change, refresh, undo, redo } = useHistory(() => {
     const old = report?.inputs.layout;
-    return old ? { ...START, ...old } : { ...START, target_panels: report?.results.panels ?? null };
+    // Designs saved before the best-fit search keep the layout they were saved with.
+    return old ? { ...START, direction: null, ...old } : { ...START, target_panels: report?.results.panels ?? null };
   });
   const [tool, setTool] = useState<Tool>("look");
   const [picked, setSelected] = useState<number | null>(null);
@@ -100,7 +102,15 @@ function Designer({ building, report }: { building: Building; report: Report | n
   const [error, setError] = useState<string | null>(null);
   const scene = useRef<SceneHandle | null>(null);
 
-  const layout = useMemo(() => (site ? layoutRoof(site.outline, building.lat, design, site.neighbours) : null), [site, building.lat, design]);
+  // Removed panels are known by their place in the grid, so the grid stays still while there are any.
+  const { setback_m, walkway_every, obstacles, panel_watt, pitch_deg, direction, portrait, shift_u, shift_v } = design;
+  const fixed = direction == null || design.removed.length > 0;
+  const grid = useMemo(() => {
+    if (!site || fixed) return { portrait, shift_u, shift_v };
+    const best = bestGrid(site.outline, { setback_m, walkway_every, obstacles, panel_watt, pitch_deg }, direction === "best" ? undefined : direction === "short");
+    return { portrait: best.portrait, shift_u: best.shift_u, shift_v: best.shift_v };
+  }, [site, fixed, portrait, shift_u, shift_v, setback_m, walkway_every, obstacles, panel_watt, pitch_deg, direction]);
+  const layout = useMemo(() => (site ? layoutRoof(site.outline, building.lat, { ...design, ...grid }, site.neighbours) : null), [site, building.lat, design, grid]);
   // Undo can take away the thing that was selected.
   const selected = picked != null && picked < design.obstacles.length ? picked : null;
   const thing = selected != null ? design.obstacles[selected] : null;
@@ -127,6 +137,7 @@ function Designer({ building, report }: { building: Building; report: Report | n
   };
   // With a fixed number of panels, take the removed ones off the number too; otherwise new ones would fill the gap.
   const removePanels = (ids: string[]) => change({
+    ...grid,
     removed: [...design.removed, ...ids],
     target_panels: design.target_panels == null ? null : Math.max(1, Math.min(design.target_panels, layout?.panels.length ?? 1) - ids.length),
   });
@@ -175,7 +186,7 @@ function Designer({ building, report }: { building: Building; report: Report | n
   const name = building.name ?? `${t("roof_unnamed")} #${building.id}`;
 
   async function finish() {
-    const body: LayoutInput = { ...design, panels, shade_loss: Number(layout!.shadeLoss.toFixed(4)) };
+    const body: LayoutInput = { ...design, ...grid, panels, shade_loss: Number(layout!.shadeLoss.toFixed(4)) };
     if (!report) { saveDraft(building.id, body); router.push(`/report/new?building=${building.id}`); return; }
     setBusy(true); setError(null);
     try { router.push(`/report/${(await api.redesign(report.public_id, body)).public_id}`); }
@@ -194,7 +205,7 @@ function Designer({ building, report }: { building: Building; report: Report | n
     <div className="grid grid-cols-1 lg:h-[calc(100vh-57px-49px)] lg:grid-cols-[340px_1fr]">
       <section className="relative order-1 h-[65vh] lg:order-2 lg:h-auto">
         <RoofScene outline={site.outline} origin={site.origin} neighbours={site.neighbours} neighbourHeight={design.neighbour_height_m} lat={building.lat}
-          height={design.height_m} pitch={design.pitch_deg} portrait={design.portrait} layout={layout}
+          height={design.height_m} pitch={design.pitch_deg} portrait={grid.portrait} layout={layout}
           obstacles={design.obstacles} selected={selected} month={month} hour={hour} showShade={showShade} showSizes={showSizes} measure={measure}
           handle={scene} label={t("ds_title")}
           mode={tool === "look" || tool === "panel" || tool === "measure" ? tool : "place"} onGround={tool === "tree"}
@@ -275,8 +286,8 @@ function Designer({ building, report }: { building: Building; report: Report | n
               {PANEL_TYPES.map((p) => <option key={p.watt} value={p.watt}>{p.watt} W · {p.long} × {p.short} m</option>)}
             </select></label>
           <label className="flex items-center justify-between gap-3 text-sm"><span className="text-slate-600">{t("ds_direction")}</span>
-            <select className={select} value={design.portrait ? "p" : "l"} onChange={(e) => change({ portrait: e.target.value === "p", removed: [] })}>
-              <option value="l">{t("ds_landscape")}</option><option value="p">{t("ds_portrait")}</option>
+            <select className={select} value={direction ?? (portrait ? "short" : "long")} onChange={(e) => change({ direction: e.target.value as Design["direction"], removed: [] })}>
+              <option value="best">{t("ds_best")}</option><option value="long">{t("ds_landscape")}</option><option value="short">{t("ds_portrait")}</option>
             </select></label>
           <div className="grid grid-cols-2 gap-2">{toolButton("panel", t("ds_remove_panel"))}{toolButton("measure", t("ds_measure"))}</div>
           {design.removed.length > 0 && <button className="text-sm underline" onClick={restorePanels}>{t("ds_restore")} ({num(design.removed.length)})</button>}

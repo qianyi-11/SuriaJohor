@@ -14,7 +14,8 @@ SuriaJohor answers the three blockers in the brief:
 | "Financing has to be lined up before anyone commits" | Finds the loan length where the saving covers the instalment, and gives a document checklist for the bank |
 
 The **3D roof designer** draws any of the 618 real roofs from its outline, fills it with panels, keeps clear of
-tanks and skylights, models the shade, and holds the system to the official Solar ATAP limit. Owners can pick the
+tanks and skylights, models the shade, and holds the system to the official Solar ATAP limit. It tries both panel
+directions and many grid starts and keeps the one that fits the most panels. Owners can pick the
 panel type and direction, set the roof slope, add trees and keep-out areas, brush panels away, measure, play the sun
 through the day and save a picture. Roads and land use around the roof are real OpenStreetMap data; walls, doors and
 colours are only for looks.
