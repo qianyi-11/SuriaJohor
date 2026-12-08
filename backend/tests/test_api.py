@@ -12,7 +12,7 @@ from app.db import Base, get_db
 from app.main import app
 from app.models import Building, Park, RoofAssessment
 from app.routers import solar
-from app.services.roof import looks_like_tank
+from app.services.roof import home_refs, looks_like_tank
 
 SENAI = [117.5, 119.5, 125.6, 110.8, 104.0, 94.1, 102.5, 110.9, 113.7, 116.5, 99.0, 102.0]
 
@@ -123,11 +123,13 @@ def test_round_outlines_are_tanks_and_factories_are_not():
     assert not looks_like_tank(stretched)
 
 
-def test_tanks_are_left_out_of_the_totals_but_stay_in_the_3d_view(client):
+def test_homes_and_tanks_are_left_out_of_the_totals_but_stay_in_the_3d_view(client):
     with next(app.dependency_overrides[get_db]()) as db:
         db.add(Park(id=1, slug="p", name="P", district="Kulai", lat=1.46, lng=103.98, bbox=[1, 103, 2, 104]))
-        for i, outline in ((2, ring(4)), (3, ring(16))):
-            db.add(Building(id=i, park_id=1, source="osm", lat=1.46, lng=103.98, footprint=outline, footprint_m2=1000))
+        home = next(iter(home_refs()))
+        for i, outline, ref in ((2, ring(4), "osm:way/1"), (3, ring(16), "osm:way/2"), (4, ring(4), home)):
+            db.add(Building(id=i, park_id=1, source="osm", source_ref=ref, lat=1.46, lng=103.98, footprint=outline,
+                            footprint_m2=1000))
             db.add(RoofAssessment(building_id=i, method="footprint_estimate", usable_area_m2=650, max_panels=250, max_kwp=100,
                                   yield_kwh_per_kwp=1300, max_annual_kwh=130000, score="medium", details={}))
         db.commit()
@@ -135,6 +137,6 @@ def test_tanks_are_left_out_of_the_totals_but_stay_in_the_3d_view(client):
     d = client.get("/dashboard").json()
     assert d["funnel"][0]["count"] == 2  # this factory and the one every test has
     assert (d["parks"][0]["roofs"], d["parks"][0]["untapped_mwp"]) == (1, 0.1)
-    marks = {f["id"]: f["properties"]["tank"] for f in client.get("/parks/p/buildings.geojson").json()["features"]}
-    assert marks == {2: False, 3: True}
+    marks = {f["id"]: f["properties"]["hidden"] for f in client.get("/parks/p/buildings.geojson").json()["features"]}
+    assert marks == {2: False, 3: True, 4: True}
     assert client.post("/buildings/locate", json={"lat": 1.46, "lng": 103.98}).json()["id"] == 2

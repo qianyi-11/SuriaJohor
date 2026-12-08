@@ -5,8 +5,11 @@ twice for the same roof.
 """
 from __future__ import annotations
 
+import json
 import logging
 import math
+from functools import lru_cache
+from pathlib import Path
 
 import httpx
 from sqlalchemy import select
@@ -19,6 +22,8 @@ from . import pvgis
 from .usage_guard import QuotaExceeded, consume
 
 log = logging.getLogger(__name__)
+OSM_DATA = Path(__file__).resolve().parents[2] / "data" / "osm_raw"
+HOMES = {"house", "detached", "semidetached_house", "terrace", "residential", "apartments", "bungalow"}
 GOOGLE_SOLAR_URL = "https://solar.googleapis.com/v1/buildingInsights:findClosest"
 
 
@@ -50,12 +55,24 @@ def looks_like_tank(ring: list[list[float]] | None) -> bool:
     return 4 * math.pi * polygon_area_m2(ring) > 0.93 * around ** 2
 
 
-def tank_ids(db: Session, park_id: int | None = None) -> list[int]:
-    """Outlines to leave out of the roof lists and totals. They stay in the database."""
-    q = select(Building.id, Building.footprint).where(Building.footprint.isnot(None))
+@lru_cache
+def home_refs() -> frozenset[str]:
+    """Outlines that OpenStreetMap labels as homes."""
+    return frozenset(f"osm:way/{el['id']}" for path in OSM_DATA.glob("*.json")
+                     for el in json.loads(path.read_text(encoding="utf-8"))["elements"]
+                     if el["type"] == "way" and el.get("tags", {}).get("building") in HOMES)
+
+
+def not_a_business(source_ref: str | None, ring: list[list[float]] | None) -> bool:
+    return source_ref in home_refs() or looks_like_tank(ring)
+
+
+def hidden_ids(db: Session, park_id: int | None = None) -> list[int]:
+    """Homes and storage tanks, to leave out of the roof lists and totals. They stay in the database."""
+    q = select(Building.id, Building.source_ref, Building.footprint)
     if park_id is not None:
         q = q.where(Building.park_id == park_id)
-    return [i for i, ring in db.execute(q) if looks_like_tank(ring)]
+    return [i for i, ref, ring in db.execute(q) if not_a_business(ref, ring)]
 
 
 def score_for(max_kwp: float) -> str:

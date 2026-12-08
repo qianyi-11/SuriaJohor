@@ -48,7 +48,7 @@ export default function SolarMap({ park, selectedId, onSelect }: Props) {
       m.addSource("roofs", { type: "geojson", data: api.parkGeojsonUrl(park.slug), promoteId: "id",
         attribution: "Roofs © OpenStreetMap contributors · SuriaJohor" });
       m.addLayer({
-        id: "roofs-fill", type: "fill", source: "roofs", filter: ["!", ["get", "tank"]],
+        id: "roofs-fill", type: "fill", source: "roofs", filter: ["!", ["get", "hidden"]],
         paint: {
           "fill-color": ["match", ["get", "score"],
             "high", SCORE_COLORS.high, "medium", SCORE_COLORS.medium, "low", SCORE_COLORS.low,
@@ -57,7 +57,7 @@ export default function SolarMap({ park, selectedId, onSelect }: Props) {
         },
       });
       m.addLayer({
-        id: "roofs-line", type: "line", source: "roofs", filter: ["!", ["get", "tank"]],
+        id: "roofs-line", type: "line", source: "roofs", filter: ["!", ["get", "hidden"]],
         paint: {
           "line-color": ["case", ["boolean", ["feature-state", "selected"], false], "#0f172a", "#ffffff"],
           "line-width": ["case", ["boolean", ["feature-state", "selected"], false], 3, 0.8],
