@@ -191,7 +191,7 @@ function NewReport() {
         </div>
         {design && (
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-emerald-50 p-3 text-sm text-emerald-900 ring-1 ring-emerald-200">
-            <span>{t("ds_using")}: <b>{num(kwpOf(design.panels), 1)} kWp</b>, {num(design.panels)} {t("roof_panels")}</span>
+            <span>{t("ds_using")}: <b>{num(kwpOf(design.panels, design.panel_watt), 1)} kWp</b>, {num(design.panels)} {t("roof_panels")}</span>
             <button type="button" className="underline" onClick={() => { clearDraft(buildingId); setDesign(null); }}>{t("ds_drop")}</button>
           </div>
         )}

@@ -1,5 +1,5 @@
 "use client";
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { useSyncExternalStore } from "react";
 
 export type Lang = "en" | "ms" | "zh";
 
@@ -63,14 +63,14 @@ const en = {
   ds_unit: "Air-con unit",
   ds_skylight: "Skylight",
   ds_block: "Room or stairs",
-  ds_remove_panel: "Remove single panels",
-  ds_hint_panel: "Click a panel to remove it",
+  ds_remove_panel: "Remove panels (brush)",
+  ds_hint_panel: "Click or drag over panels to remove them",
   ds_hint_place: "Click the roof to place it",
   ds_delete: "Delete",
   ds_length: "Length",
   ds_width: "Width",
   ds_height: "Height",
-  ds_drag: "Drag it on the roof to move it.",
+  ds_drag: "Drag it to move it. Arrow keys move it 0.5 m.",
   ds_rules: "Layout settings",
   ds_building_height: "Building height (check this)",
   ds_setback: "Gap from roof edge",
@@ -79,10 +79,34 @@ const en = {
   ds_undo: "Undo",
   ds_update: "Update my report",
   ds_next: "See my savings",
-  ds_note: "The roof shape comes from OpenStreetMap. Heights are assumed until you enter them, and nearby buildings are not counted in the shade. An installer must confirm the final layout.",
+  ds_note: "The roof shape and roads come from OpenStreetMap. Walls, doors and colours are only for looks. Heights and slope are assumed until you enter them, and all nearby buildings use one height. Slope changes the layout but not the energy estimate. An installer must confirm the final layout.",
   ds_heights: "heights are assumed",
   ds_using: "Using your 3D design",
   ds_drop: "Let SuriaJohor choose the size",
+  ds_zone: "Keep-out area",
+  ds_tree: "Tree (on the ground)",
+  ds_hint_ground: "Click the ground beside the building",
+  ds_restore: "Put removed panels back",
+  ds_measure: "Measure a distance",
+  ds_hint_measure: "Click two points on the roof",
+  ds_copy: "Copy",
+  ds_turn: "Turn 90°",
+  ds_drag_tree: "Drag it to move it. Its height is measured from the ground.",
+  ds_panel_type: "Panels",
+  ds_panel_size: "Panel power",
+  ds_direction: "Direction",
+  ds_landscape: "Long side along the wall",
+  ds_portrait: "Short side along the wall",
+  ds_slope: "Roof slope (0 = flat)",
+  ds_near_height: "Height of nearby buildings",
+  ds_redo: "Redo",
+  ds_view_3d: "3D",
+  ds_view_top: "Top",
+  ds_view_front: "South side",
+  ds_sizes: "Wall lengths",
+  ds_picture: "Save picture",
+  ds_play: "Play the day",
+  ds_stop: "Stop",
   bill_md_help: "Solar ATAP uses this to limit your system size. Leave it empty if your bill doesn't show it.",
   q_site: "About your business",
   q_site_help: "These answers decide which option suits you. Skip what you don't know.",
@@ -206,14 +230,14 @@ const ms: Dict = {
   ds_unit: "Unit penghawa dingin",
   ds_skylight: "Tingkap bumbung",
   ds_block: "Bilik atau tangga",
-  ds_remove_panel: "Buang panel satu per satu",
-  ds_hint_panel: "Klik panel untuk membuangnya",
+  ds_remove_panel: "Buang panel (berus)",
+  ds_hint_panel: "Klik atau seret pada panel untuk membuangnya",
   ds_hint_place: "Klik bumbung untuk meletakkannya",
   ds_delete: "Padam",
   ds_length: "Panjang",
   ds_width: "Lebar",
   ds_height: "Tinggi",
-  ds_drag: "Seret di bumbung untuk mengalihkannya.",
+  ds_drag: "Seret untuk mengalihkannya. Kekunci anak panah mengalih 0.5 m.",
   ds_rules: "Tetapan susun atur",
   ds_building_height: "Tinggi bangunan (sila semak)",
   ds_setback: "Jarak dari tepi bumbung",
@@ -222,10 +246,34 @@ const ms: Dict = {
   ds_undo: "Buat asal",
   ds_update: "Kemas kini laporan",
   ds_next: "Lihat penjimatan saya",
-  ds_note: "Bentuk bumbung daripada OpenStreetMap. Ketinggian adalah andaian sehingga anda mengisinya, dan bangunan berdekatan tidak dikira dalam bayang. Pemasang mesti mengesahkan susun atur akhir.",
+  ds_note: "Bentuk bumbung dan jalan daripada OpenStreetMap. Dinding, pintu dan warna hanya hiasan. Ketinggian dan cerun adalah andaian sehingga anda mengisinya, dan semua bangunan berdekatan menggunakan satu ketinggian. Cerun mengubah susun atur tetapi bukan anggaran tenaga. Pemasang mesti mengesahkan susun atur akhir.",
   ds_heights: "ketinggian adalah andaian",
   ds_using: "Menggunakan reka bentuk 3D anda",
   ds_drop: "Biar SuriaJohor pilih saiz",
+  ds_zone: "Kawasan larangan",
+  ds_tree: "Pokok (di tanah)",
+  ds_hint_ground: "Klik tanah di tepi bangunan",
+  ds_restore: "Letak semula panel yang dibuang",
+  ds_measure: "Ukur jarak",
+  ds_hint_measure: "Klik dua titik di bumbung",
+  ds_copy: "Salin",
+  ds_turn: "Pusing 90°",
+  ds_drag_tree: "Seret untuk mengalihkannya. Tingginya diukur dari tanah.",
+  ds_panel_type: "Panel",
+  ds_panel_size: "Kuasa panel",
+  ds_direction: "Arah",
+  ds_landscape: "Sisi panjang ikut dinding",
+  ds_portrait: "Sisi pendek ikut dinding",
+  ds_slope: "Cerun bumbung (0 = rata)",
+  ds_near_height: "Tinggi bangunan berdekatan",
+  ds_redo: "Buat semula",
+  ds_view_3d: "3D",
+  ds_view_top: "Atas",
+  ds_view_front: "Sisi selatan",
+  ds_sizes: "Panjang dinding",
+  ds_picture: "Simpan gambar",
+  ds_play: "Main sepanjang hari",
+  ds_stop: "Berhenti",
   bill_md_help: "Solar ATAP menggunakannya untuk mengehadkan saiz sistem. Biarkan kosong jika tiada dalam bil.",
   q_site: "Tentang perniagaan anda",
   q_site_help: "Jawapan ini menentukan pilihan yang sesuai. Langkau jika tidak tahu.",
@@ -347,14 +395,14 @@ const zh: Dict = {
   ds_unit: "空调机组",
   ds_skylight: "天窗",
   ds_block: "机房或楼梯间",
-  ds_remove_panel: "移除单块板",
-  ds_hint_panel: "点击板即可移除",
+  ds_remove_panel: "移除板（拖刷）",
+  ds_hint_panel: "点击或拖过板即可移除",
   ds_hint_place: "点击屋顶放置",
   ds_delete: "删除",
   ds_length: "长",
   ds_width: "宽",
   ds_height: "高",
-  ds_drag: "可在屋顶上拖动。",
+  ds_drag: "拖动即可移动。方向键每次移动 0.5 米。",
   ds_rules: "布局设置",
   ds_building_height: "建筑高度（请确认）",
   ds_setback: "离屋顶边缘距离",
@@ -363,10 +411,34 @@ const zh: Dict = {
   ds_undo: "撤销",
   ds_update: "更新报告",
   ds_next: "查看我的节省",
-  ds_note: "屋顶形状来自 OpenStreetMap。高度为假设值，直到您输入为止；附近建筑不计入阴影。最终布局须由安装商确认。",
+  ds_note: "屋顶形状和道路来自 OpenStreetMap。墙、门和颜色仅为外观效果。高度和坡度为假设值，直到您输入为止；所有附近建筑使用同一高度。坡度会改变布局，但不改变发电估算。最终布局须由安装商确认。",
   ds_heights: "高度为假设值",
   ds_using: "使用您的 3D 设计",
   ds_drop: "让 SuriaJohor 选择大小",
+  ds_zone: "禁放区域",
+  ds_tree: "树（在地面）",
+  ds_hint_ground: "点击建筑旁边的地面",
+  ds_restore: "恢复已移除的板",
+  ds_measure: "测量距离",
+  ds_hint_measure: "在屋顶上点击两点",
+  ds_copy: "复制",
+  ds_turn: "旋转 90°",
+  ds_drag_tree: "拖动即可移动。高度从地面算起。",
+  ds_panel_type: "太阳能板",
+  ds_panel_size: "板功率",
+  ds_direction: "方向",
+  ds_landscape: "长边沿墙",
+  ds_portrait: "短边沿墙",
+  ds_slope: "屋顶坡度（0 = 平顶）",
+  ds_near_height: "附近建筑高度",
+  ds_redo: "重做",
+  ds_view_3d: "3D",
+  ds_view_top: "俯视",
+  ds_view_front: "南面",
+  ds_sizes: "墙长",
+  ds_picture: "保存图片",
+  ds_play: "播放一天",
+  ds_stop: "停止",
   bill_md_help: "Solar ATAP 用它限制系统大小。电费单没有显示就留空。",
   q_site: "关于您的企业",
   q_site_help: "这些答案决定哪个方案适合您。不知道的可以跳过。",
@@ -431,20 +503,24 @@ const zh: Dict = {
 const DICTS: Record<Lang, Dict> = { en, ms, zh };
 export type TKey = keyof Dict;
 
-const Ctx = createContext<{ lang: Lang; setLang: (l: Lang) => void; t: (k: TKey) => string }>({
-  lang: "en", setLang: () => {}, t: (k) => en[k],
-});
+// The chosen language lives in localStorage. Every component reads it through this store, so each one
+// first matches the English page from the server and then switches.
+const listeners = new Set<() => void>();
+let current: Lang | null = null;
+const subscribe = (f: () => void) => { listeners.add(f); return () => { listeners.delete(f); }; };
+const read = (): Lang => {
+  if (!current) {
+    try { const saved = window.localStorage.getItem("sj_lang"); current = saved && saved in DICTS ? (saved as Lang) : "en"; } catch { current = "en"; }
+  }
+  return current;
+};
+const setLang = (l: Lang) => {
+  current = l;
+  try { window.localStorage.setItem("sj_lang", l); } catch { /* the choice then lasts until the page is closed */ }
+  listeners.forEach((f) => f());
+};
 
-export function I18nProvider({ children }: { children: ReactNode }) {
-  const [lang, setLangState] = useState<Lang>("en");
-  useEffect(() => {
-    const saved = window.localStorage.getItem("sj_lang") as Lang | null;
-    // The saved language lives in localStorage, readable only after mount.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    if (saved && saved in DICTS) setLangState(saved);
-  }, []);
-  const setLang = (l: Lang) => { setLangState(l); window.localStorage.setItem("sj_lang", l); };
-  return <Ctx.Provider value={{ lang, setLang, t: (k) => DICTS[lang][k] ?? en[k] }}>{children}</Ctx.Provider>;
+export function useI18n() {
+  const lang = useSyncExternalStore<Lang>(subscribe, read, () => "en");
+  return { lang, setLang, t: (k: TKey) => DICTS[lang][k] ?? en[k] };
 }
-
-export const useI18n = () => useContext(Ctx);

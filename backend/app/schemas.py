@@ -109,7 +109,7 @@ class SiteIn(BaseModel):
 class ObstacleIn(BaseModel):
     """A thing on the roof, in metres east (x) and north (y) of the roof centre."""
 
-    kind: Literal["tank", "unit", "skylight", "block"] = "block"
+    kind: Literal["tank", "unit", "skylight", "block", "zone", "tree"] = "block"
     x: float = Field(ge=-2000, le=2000)
     y: float = Field(ge=-2000, le=2000)
     w: float = Field(gt=0, le=200)
@@ -128,6 +128,10 @@ class LayoutIn(BaseModel):
     target_panels: int | None = Field(default=None, ge=1, le=60_000)
     obstacles: list[ObstacleIn] = Field(default_factory=list, max_length=60)
     removed: list[str] = Field(default_factory=list, max_length=5000)
+    panel_watt: Literal[550, 610, 650] = 550
+    portrait: bool = False
+    pitch_deg: float = Field(default=0, ge=0, le=15)
+    neighbour_height_m: float = Field(default=7, gt=0, le=200)
 
 
 class ReportIn(BaseModel):

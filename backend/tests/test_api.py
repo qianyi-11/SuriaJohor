@@ -88,3 +88,12 @@ def test_a_design_drawn_before_the_bill_is_brought_down_to_the_legal_limit(clien
     assert r["inputs"]["layout"]["panels"] == r["inputs"]["layout"]["target_panels"] == 218  # 120 kWp / 550 W
     assert r["results"]["inverter_kwac"] <= 100
     assert r["results"]["pathways"]["best_id"] != "self_use"
+
+
+def test_bigger_panels_give_more_power_from_the_same_count(client):
+    def kwp(watt):
+        r = client.post("/reports", json={"building_id": 1, "tariff_code": "MV_GENERAL", "monthly_kwh": 100000, "max_demand_kw": 300,
+                                          "layout": {"panels": 200, "panel_watt": watt}}).json()
+        assert r["results"]["panels"] == 200
+        return r["recommended_kwp"]
+    assert (kwp(550), kwp(650)) == (110, 130)

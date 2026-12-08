@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { PANEL_U, PANEL_V, inside, layoutRoof, sunAt, toMetres, wallAngle } from "../src/lib/roof.ts";
+import { inside, kwpOf, layoutRoof, ridgeOf, roofRise, rotate, sunAt, toMetres, wallAngle } from "../src/lib/roof.ts";
+
+const PANEL_U = 2.28, PANEL_V = 1.13;
 
 const LAT = 1.6;
 const base = { setback_m: 1, walkway_every: 0, obstacles: [], removed: [], target_panels: null };
@@ -9,9 +11,9 @@ const box = [[-20, -10], [20, -10], [20, 10], [-20, 10]];
 const lShape = [[-20, -15], [20, -15], [20, 0], [0, 0], [0, 15], [-20, 15]];
 const turn = (poly, a) => poly.map(([x, y]) => [x * Math.cos(a) - y * Math.sin(a), x * Math.sin(a) + y * Math.cos(a)]);
 
-function corners(p, angle) {
+function corners(p, angle, size = { u: PANEL_U, v: PANEL_V }) {
   return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => {
-    const u = (a * PANEL_U) / 2, v = (b * PANEL_V) / 2;
+    const u = (a * size.u) / 2, v = (b * size.v) / 2;
     return [p.x + u * Math.cos(angle) - v * Math.sin(angle), p.y + u * Math.sin(angle) + v * Math.cos(angle)];
   });
 }
@@ -76,4 +78,42 @@ test("map coordinates become metres", () => {
   assert.equal(m.length, 4);
   assert.ok(Math.abs(Math.hypot(m[1][0] - m[0][0], m[1][1] - m[0][1]) - 111.3) < 0.5);
   assert.ok(Math.abs(wallAngle(m)) < 0.01);
+});
+
+test("other panel types and upright panels also stay on the roof", () => {
+  for (const panel_watt of [550, 610, 650]) for (const portrait of [false, true]) {
+    const l = layoutRoof(turn(lShape, 0.6), LAT, { ...base, panel_watt, portrait });
+    assert.equal(l.watt, panel_watt);
+    assert.ok(l.panels.length > 50);
+    for (const p of l.panels) for (const c of corners(p, l.angle, l.size)) assert.ok(inside(c, turn(lShape, 0.6)));
+  }
+  assert.equal(kwpOf(100, 650), 65);
+});
+
+test("on a sloped roof no panel crosses the ridge, and the ridge is the highest point", () => {
+  const poly = turn(box, 0.3);
+  const l = layoutRoof(poly, LAT, { ...base, pitch_deg: 8 });
+  const { mid, half } = ridgeOf(poly, l.angle);
+  for (const p of l.panels) assert.ok(Math.abs(rotate([p.x, p.y], -l.angle)[1] - mid) >= l.size.v / 2 + 0.39);
+  const at = roofRise(poly, l.angle, 8);
+  const top = at(rotate([0, mid], l.angle)).rise, edge = at(rotate([0, mid + half], l.angle)).rise;
+  assert.ok(Math.abs(top - Math.tan((8 * Math.PI) / 180) * half) < 1e-6);
+  assert.ok(edge < 1e-6);
+});
+
+test("trees shade the roof only if they are taller than it, and take no roof space", () => {
+  const tree = (h) => [{ kind: "tree", x: 24, y: 0, w: 7, d: 7, h }];
+  const low = layoutRoof(box, LAT, { ...base, obstacles: tree(8) });
+  const high = layoutRoof(box, LAT, { ...base, obstacles: tree(18) });
+  assert.equal(low.shadeLoss, 0);
+  assert.ok(high.shadeLoss > 0);
+  assert.equal(high.panels.length, layoutRoof(box, LAT, base).panels.length);
+});
+
+test("a nearby building shades the roof only if it is taller", () => {
+  const next = [[[26, -10], [46, -10], [46, 10], [26, 10]]];
+  assert.equal(layoutRoof(box, LAT, { ...base, height_m: 9, neighbour_height_m: 7 }, next).shadeLoss, 0);
+  const l = layoutRoof(box, LAT, { ...base, height_m: 9, neighbour_height_m: 25 }, next);
+  const east = l.panels.reduce((a, b) => (a.x > b.x ? a : b)), west = l.panels.reduce((a, b) => (a.x < b.x ? a : b));
+  assert.ok(east.shade > west.shade && west.shade > 0);
 });

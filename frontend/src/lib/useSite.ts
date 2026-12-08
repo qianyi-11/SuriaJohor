@@ -7,7 +7,7 @@ import { centre, toMetres, type Pt } from "./roof";
 
 const NEAR_M = 260;
 
-export function useSite(building: Building): { outline: Pt[]; neighbours: Pt[][] } | null {
+export function useSite(building: Building): { origin: Pt; outline: Pt[]; neighbours: Pt[][] } | null {
   const [neighbours, setNeighbours] = useState<Pt[][]>([]);
   const site = useMemo(() => {
     const ring = building.footprint;
@@ -34,5 +34,5 @@ export function useSite(building: Building): { outline: Pt[]; neighbours: Pt[][]
     return () => { live = false; };
   }, [site, building.id, building.park_id]);
 
-  return useMemo(() => (site ? { outline: site.outline, neighbours } : null), [site, neighbours]);
+  return useMemo(() => (site ? { ...site, neighbours } : null), [site, neighbours]);
 }

@@ -44,7 +44,7 @@ export default function MapPage() {
 
   const roof = building?.roof;
   return (
-    <div className="grid h-[calc(100vh-57px-45px)] grid-cols-1 md:grid-cols-[380px_1fr]">
+    <div className="grid h-[calc(100vh-57px-49px)] grid-cols-1 md:grid-cols-[380px_1fr]">
       <aside className="space-y-4 overflow-y-auto border-r border-slate-200 bg-white p-4">
         <div>
           <h1 className="text-xl font-semibold">{t("map_title")}</h1>

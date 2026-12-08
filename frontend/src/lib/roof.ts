@@ -6,8 +6,9 @@
 // Panels and obstacles are lined up with the building, so they are rectangles in the roof frame.
 
 export type Pt = [number, number];
-export type ObstacleKind = "tank" | "unit" | "skylight" | "block";
-/** Centre in the site frame; w runs along the longest wall, d across it, h is the height above the roof. */
+/** "zone" is an area to keep free. "tree" stands on the ground, so its height is measured from the ground. */
+export type ObstacleKind = "tank" | "unit" | "skylight" | "block" | "zone" | "tree";
+/** Centre in the site frame; w runs along the longest wall, d across it, h is the height above the roof (trees: above ground). */
 export interface Obstacle { kind: ObstacleKind; x: number; y: number; w: number; d: number; h: number }
 export interface Panel { id: string; x: number; y: number; shade: number }
 export interface LayoutSettings {
@@ -18,23 +19,38 @@ export interface LayoutSettings {
   removed: string[];
   /** Stop at this many panels, keeping the sunniest; null = fill the roof. */
   target_panels: number | null;
+  panel_watt?: number;
+  portrait?: boolean;
+  /** Slope of a two-sided roof with its ridge along the longest wall; 0 = flat. */
+  pitch_deg?: number;
+  height_m?: number;
+  neighbour_height_m?: number;
 }
-export interface Layout { angle: number; panels: Panel[]; available: number; shadeLoss: number }
+export interface Layout { angle: number; panels: Panel[]; available: number; shadeLoss: number; size: { u: number; v: number }; watt: number }
 
-export const PANEL_U = 2.28;
-export const PANEL_V = 1.13;
-export const PANEL_WATT = 550;
+/** Typical sizes for each rating, in metres. The installer confirms the exact model. */
+export const PANEL_TYPES = [
+  { watt: 550, long: 2.28, short: 1.13 },
+  { watt: 610, long: 2.38, short: 1.13 },
+  { watt: 650, long: 2.38, short: 1.3 },
+] as const;
+export const panelType = (watt?: number) => PANEL_TYPES.find((p) => p.watt === watt) ?? PANEL_TYPES[0];
 const GAP = 0.02;
 const WALKWAY = 0.6;
+const RIDGE_GAP = 0.4;
 const OBSTACLE_CLEARANCE = 0.3;
 /** Share of yearly sunlight that arrives straight from the sun and can be blocked. Assumed for a cloudy tropical climate. */
 export const DIRECT_SHARE = 0.55;
+export const DEFAULT_HEIGHT = 9;
+export const DEFAULT_NEIGHBOUR_HEIGHT = 7;
 
 export const OBSTACLE_DEFAULTS: Record<ObstacleKind, Omit<Obstacle, "x" | "y">> = {
   tank: { kind: "tank", w: 3, d: 3, h: 2.5 },
   unit: { kind: "unit", w: 4, d: 2.5, h: 1.8 },
   skylight: { kind: "skylight", w: 6, d: 1.2, h: 0 },
   block: { kind: "block", w: 6, d: 5, h: 3 },
+  zone: { kind: "zone", w: 8, d: 5, h: 0 },
+  tree: { kind: "tree", w: 7, d: 7, h: 13 },
 };
 
 /** [lng, lat] ring to metres around its centre. Drops the repeated last point. */
@@ -60,7 +76,7 @@ export function wallAngle(poly: Pt[]): number {
   return angle;
 }
 
-const rotate = ([x, y]: Pt, a: number): Pt => [x * Math.cos(a) - y * Math.sin(a), x * Math.sin(a) + y * Math.cos(a)];
+export const rotate = ([x, y]: Pt, a: number): Pt => [x * Math.cos(a) - y * Math.sin(a), x * Math.sin(a) + y * Math.cos(a)];
 
 export function inside([x, y]: Pt, poly: Pt[]): boolean {
   let hit = false;
@@ -71,8 +87,25 @@ export function inside([x, y]: Pt, poly: Pt[]): boolean {
   return hit;
 }
 
-/** True if a wall passes through the rectangle (Liang-Barsky clipping). */
-function wallCrosses(a: Pt, b: Pt, u0: number, v0: number, u1: number, v1: number): boolean {
+/** Ridge position and half width of a two-sided roof, in the roof frame. */
+export function ridgeOf(poly: Pt[], angle: number) {
+  const vs = poly.map((p) => rotate(p, -angle)[1]);
+  const lo = Math.min(...vs), hi = Math.max(...vs);
+  return { mid: (lo + hi) / 2, half: (hi - lo) / 2 };
+}
+
+/** How far the roof surface at a point is above the eaves, and which way it tilts (-1, 0 or 1). */
+export function roofRise(poly: Pt[], angle: number, pitchDeg = 0) {
+  const { mid, half } = ridgeOf(poly, angle);
+  const slope = Math.tan((pitchDeg * Math.PI) / 180);
+  return (p: Pt) => {
+    const v = rotate(p, -angle)[1] - mid;
+    return { rise: Math.max(0, slope * (half - Math.abs(v))), side: pitchDeg ? Math.sign(v) : 0 };
+  };
+}
+
+/** True if the line a-b passes through the rectangle (Liang-Barsky clipping). */
+function lineHitsBox(a: Pt, b: Pt, u0: number, v0: number, u1: number, v1: number): boolean {
   let t0 = 0, t1 = 1;
   const du = b[0] - a[0], dv = b[1] - a[1];
   for (const [p, q] of [[-du, a[0] - u0], [du, u1 - a[0]], [-dv, a[1] - v0], [dv, v1 - a[1]]]) {
@@ -82,6 +115,11 @@ function wallCrosses(a: Pt, b: Pt, u0: number, v0: number, u1: number, v1: numbe
     if (t0 > t1) return false;
   }
   return true;
+}
+
+function linesCross(a: Pt, b: Pt, c: Pt, d: Pt): boolean {
+  const side = (p: Pt, q: Pt, r: Pt) => (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
+  return side(a, b, c) * side(a, b, d) < 0 && side(c, d, a) * side(c, d, b) < 0;
 }
 
 export interface Sun { east: number; north: number; up: number }
@@ -98,9 +136,10 @@ export function sunAt(latDeg: number, month: number, hour: number): Sun | null {
   return { up, east: -Math.cos(decl) * Math.sin(turn), north: Math.cos(lat) * Math.sin(decl) - Math.sin(lat) * Math.cos(decl) * Math.cos(turn) };
 }
 
-function yearOfSun(latDeg: number, angle: number) {
-  const out: { du: number; dv: number; up: number }[] = [];
-  for (let m = 0; m < 12; m++) for (let h = 7; h <= 17; h++) {
+interface SunUV { du: number; dv: number; up: number }
+function yearOfSun(latDeg: number, angle: number): SunUV[] {
+  const out: SunUV[] = [];
+  for (let m = 0; m < 12; m++) for (let h = 6; h <= 17; h++) {
     const s = sunAt(latDeg, m, h + 0.5);
     if (!s) continue;
     const [du, dv] = rotate([s.east, s.north], -angle);
@@ -111,56 +150,80 @@ function yearOfSun(latDeg: number, angle: number) {
 
 interface Box { u: number; v: number; w: number; d: number; h: number }
 
-/** Share of the year's direct sun a point loses to the boxes around it. */
-function blockedShare(u: number, v: number, boxes: Box[], suns: ReturnType<typeof yearOfSun>): number {
-  const near = boxes.filter((b) => Math.hypot(b.u - u, b.v - v) < b.h * 20 + b.w + b.d);
-  if (!near.length) return 0;
-  let lost = 0, total = 0;
-  for (const s of suns) {
-    total += s.up;
-    for (const b of near) {
-      // Far end of the ray is where it climbs above the box; it is blocked if it crosses the footprint before that.
-      const reach = b.h / s.up;
-      if (wallCrosses([u, v], [u + s.du * reach, v + s.dv * reach], b.u - b.w / 2, b.v - b.d / 2, b.u + b.w / 2, b.v + b.d / 2)) {
-        lost += s.up;
-        break;
-      }
-    }
-  }
-  return lost / total;
-}
-
 /** Fill a roof of any shape with panels, keep clear of edges and obstacles, and work out the shade on each panel. */
-export function layoutRoof(poly: Pt[], latDeg: number, s: LayoutSettings): Layout {
+export function layoutRoof(poly: Pt[], latDeg: number, s: LayoutSettings, neighbours: Pt[][] = []): Layout {
   const angle = wallAngle(poly);
+  const type = panelType(s.panel_watt);
+  const size = s.portrait ? { u: type.short, v: type.long } : { u: type.long, v: type.short };
+  const height = s.height_m ?? DEFAULT_HEIGHT;
   const roof = poly.map((p) => rotate(p, -angle));
-  const boxes: Box[] = s.obstacles.map((o) => {
+  const ridge = ridgeOf(poly, angle).mid;
+  const onRoof: Box[] = [], tall: Box[] = [];
+  for (const o of s.obstacles) {
     const [u, v] = rotate([o.x, o.y], -angle);
-    return { u, v, w: o.w, d: o.d, h: o.h };
-  });
+    const box = { u, v, w: o.w, d: o.d, h: o.kind === "tree" ? o.h - height : o.h };
+    if (o.kind !== "tree") onRoof.push(box);
+    if (box.h > 0.2) tall.push(box);
+  }
+  const suns = yearOfSun(latDeg, angle);
+  const total = suns.reduce((t, x) => t + x.up, 0);
+
+  // Nearby buildings only matter if they are taller than this roof. They change slowly across
+  // the roof, so their shade is worked out once per 4 m square.
+  const over = (s.neighbour_height_m ?? DEFAULT_NEIGHBOUR_HEIGHT) - height;
+  const around = over > 0.2 ? neighbours.map((n) => n.map((p) => rotate(p, -angle))) : [];
+  const squares = new Map<string, boolean[]>();
+  const neighbourShade = (u: number, v: number): boolean[] | null => {
+    if (!around.length) return null;
+    const cu = Math.round(u / 4) * 4, cv = Math.round(v / 4) * 4, key = `${cu}:${cv}`;
+    let hit = squares.get(key);
+    if (!hit) {
+      const near = around.filter((n) => n.some((p) => Math.hypot(p[0] - cu, p[1] - cv) < over * 20 + 40));
+      hit = suns.map((x) => {
+        const end: Pt = [cu + (x.du * over) / x.up, cv + (x.dv * over) / x.up];
+        return near.some((n) => n.some((p, i) => linesCross([cu, cv], end, p, n[(i + 1) % n.length])));
+      });
+      squares.set(key, hit);
+    }
+    return hit;
+  };
+
+  /** Share of the year's direct sun a point loses. */
+  const blocked = (u: number, v: number): number => {
+    const near = tall.filter((b) => Math.hypot(b.u - u, b.v - v) < b.h * 20 + b.w + b.d);
+    const behind = neighbourShade(u, v);
+    if (!near.length && !behind) return 0;
+    let lost = 0;
+    suns.forEach((x, i) => {
+      // The ray is blocked if it crosses a footprint before it climbs above that height.
+      if (behind?.[i] || near.some((b) => lineHitsBox([u, v], [u + (x.du * b.h) / x.up, v + (x.dv * b.h) / x.up],
+        b.u - b.w / 2, b.v - b.d / 2, b.u + b.w / 2, b.v + b.d / 2))) lost += x.up;
+    });
+    return lost / total;
+  };
+
   const us = roof.map((p) => p[0]), vs = roof.map((p) => p[1]);
   const uMin = Math.min(...us) + s.setback_m, uMax = Math.max(...us) - s.setback_m;
   const vMin = Math.min(...vs) + s.setback_m, vMax = Math.max(...vs) - s.setback_m;
-  const suns = yearOfSun(latDeg, angle);
-  const tall = boxes.filter((b) => b.h > 0.2);
   const removed = new Set(s.removed);
   const found: (Panel & { row: number; col: number })[] = [];
+  const g = Math.max(s.setback_m - 1e-6, 0), c = OBSTACLE_CLEARANCE;
 
   let v = vMin;
-  for (let row = 0; v + PANEL_V <= vMax; row++) {
-    for (let col = 0; ; col++) {
-      const u = uMin + col * (PANEL_U + GAP);
-      if (u + PANEL_U > uMax) break;
-      const mid: Pt = [u + PANEL_U / 2, v + PANEL_V / 2];
+  for (let row = 0; v + size.v <= vMax; row++) {
+    // Panels cannot bend over the ridge, so the next row starts on the other side of it.
+    if (s.pitch_deg && v < ridge + RIDGE_GAP && v + size.v > ridge - RIDGE_GAP) v = ridge + RIDGE_GAP;
+    for (let col = 0; v + size.v <= vMax; col++) {
+      const u = uMin + col * (size.u + GAP);
+      if (u + size.u > uMax) break;
+      const mid: Pt = [u + size.u / 2, v + size.v / 2];
       if (!inside(mid, roof)) continue;
-      const g = Math.max(s.setback_m - 1e-6, 0);
-      if (roof.some((a, i) => wallCrosses(a, roof[(i + 1) % roof.length], u - g, v - g, u + PANEL_U + g, v + PANEL_V + g))) continue;
-      const c = OBSTACLE_CLEARANCE;
-      if (boxes.some((b) => u < b.u + b.w / 2 + c && u + PANEL_U > b.u - b.w / 2 - c && v < b.v + b.d / 2 + c && v + PANEL_V > b.v - b.d / 2 - c)) continue;
+      if (roof.some((a, i) => lineHitsBox(a, roof[(i + 1) % roof.length], u - g, v - g, u + size.u + g, v + size.v + g))) continue;
+      if (onRoof.some((b) => u < b.u + b.w / 2 + c && u + size.u > b.u - b.w / 2 - c && v < b.v + b.d / 2 + c && v + size.v > b.v - b.d / 2 - c)) continue;
       const [x, y] = rotate(mid, angle);
-      found.push({ id: `${row}:${col}`, x, y, row, col, shade: tall.length ? blockedShare(mid[0], mid[1], tall, suns) * DIRECT_SHARE : 0 });
+      found.push({ id: `${row}:${col}`, x, y, row, col, shade: blocked(mid[0], mid[1]) * DIRECT_SHARE });
     }
-    v += PANEL_V + GAP + (s.walkway_every > 0 && (row + 1) % s.walkway_every === 0 ? WALKWAY : 0);
+    v += size.v + GAP + (s.walkway_every > 0 && (row + 1) % s.walkway_every === 0 ? WALKWAY : 0);
   }
 
   let panels = found.filter((p) => !removed.has(p.id));
@@ -171,10 +234,10 @@ export function layoutRoof(poly: Pt[], latDeg: number, s: LayoutSettings): Layou
       .slice(0, s.target_panels);
   }
   return {
-    angle, available: found.length,
+    angle, available: found.length, size, watt: type.watt,
     panels: panels.map(({ id, x, y, shade }) => ({ id, x, y, shade })),
     shadeLoss: panels.length ? panels.reduce((t, p) => t + p.shade, 0) / panels.length : 0,
   };
 }
 
-export const kwpOf = (panels: number) => (panels * PANEL_WATT) / 1000;
+export const kwpOf = (panels: number, watt?: number) => (panels * panelType(watt).watt) / 1000;

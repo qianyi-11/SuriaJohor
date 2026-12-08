@@ -87,6 +87,8 @@ DISCOUNT_RATE = 0.06
 
 # Panel assumptions for roof capacity estimates.
 PANEL_WATT = 550
+# Panel types offered in the 3D designer: watt -> surface in m2 (typical sizes).
+PANEL_TYPES_M2 = {550: 2.28 * 1.13, 610: 2.38 * 1.13, 650: 2.38 * 1.30}
 PANEL_AREA_M2 = 2.6       # incl. spacing / walkways on flat or metal-deck roofs
 USABLE_ROOF_SHARE = 0.65  # share of footprint usable after edges, skylights, plant
 

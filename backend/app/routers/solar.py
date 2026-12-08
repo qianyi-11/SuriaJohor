@@ -21,7 +21,6 @@ from ..services.usage_guard import QuotaExceeded, consume, used_today
 
 router = APIRouter()
 MAX_UPLOAD_BYTES = 8 * 1024 * 1024
-PANEL_SURFACE_M2 = 2.28 * 1.13  # one 550 W panel; a design can never be larger than the roof
 
 
 # ---------- bills ----------
@@ -95,7 +94,7 @@ def _report_out(r: Report) -> ReportOut:
 
 
 def _check_fits_roof(b: Building, layout: LayoutIn) -> None:
-    if b.footprint_m2 and layout.panels * PANEL_SURFACE_M2 > b.footprint_m2:
+    if b.footprint_m2 and layout.panels * tariffs.PANEL_TYPES_M2[layout.panel_watt] > b.footprint_m2:
         raise HTTPException(422, "This design has more panels than the roof can hold.")
 
 
@@ -105,12 +104,14 @@ def _make_report(db: Session, b: Building, inputs: dict, bill_id: int | None, us
     layout = inputs.get("layout")
     design_kwp, shade = None, 0.0
     if layout:
-        design_kwp = round(layout["panels"] * tariffs.PANEL_WATT / 1000, 2)
+        design_kwp = round(layout["panels"] * layout.get("panel_watt", tariffs.PANEL_WATT) / 1000, 2)
         shade = layout["shade_loss"]
     tariff_code, kwh, profile = inputs["tariff_code"], inputs["monthly_kwh"], inputs["profile"]
     sun = roof.details["monthly_kwh_per_kwp"]
     results = savings.analyse(tariff_code, kwh, inputs["max_demand_kw"], profile, roof.max_kwp, sun,
                               design_kwp=design_kwp, shade_loss=shade)
+    if layout and results.get("feasible"):
+        results["panels"] = layout["panels"]
     results["pathways"] = pathways.compare(tariff_code, kwh, profile, sun, results, inputs["site"], shade)
     results["financing"] = pathways.financing(results)
     results["policy_versions"] = policy.versions()
@@ -147,7 +148,7 @@ def create_report(body: ReportIn, db: Session = Depends(get_db),
         _check_fits_roof(b, body.layout)
         # The roof was drawn before we knew the bill, so bring it down to what Solar ATAP allows and say so.
         allowed = savings.atap_limit(md, kwh, body.profile)["max_kwp"]
-        most = max(1, math.floor(allowed * 1000 / tariffs.PANEL_WATT))
+        most = max(1, math.floor(allowed * 1000 / body.layout.panel_watt))
         if body.layout.panels > most:
             inputs["design_reduced_from"] = body.layout.panels
             inputs["layout"].update(panels=most, target_panels=most)

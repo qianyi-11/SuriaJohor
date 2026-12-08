@@ -72,12 +72,13 @@ function RoofCard({ report }: { report: Report }) {
   const site = useSite(report.building);
   const saved = report.inputs.layout;
   const layout = useMemo(() => (site ? layoutRoof(site.outline, report.building.lat,
-    saved ?? { setback_m: 1, walkway_every: 10, obstacles: [], removed: [], target_panels: report.results.panels }) : null), [site, saved, report]);
+    saved ?? { setback_m: 1, walkway_every: 10, obstacles: [], removed: [], target_panels: report.results.panels }, site.neighbours) : null), [site, saved, report]);
   if (!site || !layout) return null;
   return (
     <Card className="overflow-hidden p-0!">
       <div className="h-[380px]">
-        <RoofScene outline={site.outline} neighbours={site.neighbours} lat={report.building.lat} height={saved?.height_m ?? 9} layout={layout}
+        <RoofScene outline={site.outline} origin={site.origin} neighbours={site.neighbours} neighbourHeight={saved?.neighbour_height_m}
+          pitch={saved?.pitch_deg} portrait={saved?.portrait} lat={report.building.lat} height={saved?.height_m ?? 9} layout={layout}
           obstacles={saved?.obstacles ?? NO_OBSTACLES} month={2} hour={10} label={t("ds_title")} />
       </div>
       <div className="flex flex-wrap items-center justify-between gap-3 p-4 text-sm">

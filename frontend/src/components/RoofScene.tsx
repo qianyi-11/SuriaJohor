@@ -1,17 +1,24 @@
 "use client";
-// 3D view of one real roof. Everything is drawn from the building outline; no ready-made models.
-// Three.js axes: x = east, y = up, z = south.
-import { useEffect, useRef } from "react";
+// 3D view of one real roof, drawn from its outline. Three.js axes: x = east, y = up, z = south.
+import { useEffect, useImperativeHandle, useRef, type Ref } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 
-import { PANEL_U, PANEL_V, sunAt, wallAngle, type Layout, type Obstacle, type Pt } from "@/lib/roof";
+import { DEFAULT_NEIGHBOUR_HEIGHT, panelType, roofRise, sunAt, wallAngle, type Layout, type Obstacle, type Pt } from "@/lib/roof";
+import { GROUND_COLOR, GROUND_M, makeBuilding, makeGround, makeLabel, makeSky, makeTextures, makeThing } from "@/lib/scenery";
+
+export type ViewName = "3d" | "top" | "front";
+export interface SceneHandle { view: (v: ViewName) => void; picture: () => string | null }
 
 export interface SceneProps {
   outline: Pt[];
+  origin: Pt;
   neighbours?: Pt[][];
+  neighbourHeight?: number;
   lat: number;
   height: number;
+  pitch?: number;
+  portrait?: boolean;
   layout: Layout;
   obstacles: Obstacle[];
   selected?: number | null;
@@ -19,44 +26,28 @@ export interface SceneProps {
   month: number;
   hour: number;
   showShade?: boolean;
-  mode?: "look" | "panel" | "place";
-  onPanel?: (id: string) => void;
+  showSizes?: boolean;
+  mode?: "look" | "panel" | "place" | "measure";
+  /** Place on the ground instead of the roof (trees). */
+  onGround?: boolean;
+  measure?: Pt[];
+  handle?: Ref<SceneHandle>;
+  onPanels?: (ids: string[]) => void;
   onPlace?: (x: number, y: number) => void;
+  onMeasure?: (p: Pt) => void;
   onSelect?: (index: number | null) => void;
   onMove?: (index: number, x: number, y: number) => void;
   label: string;
-}
-
-const NEIGHBOUR_HEIGHT = 7;
-const COLORS = { sky: "#dbe7f0", ground: "#a9b59c", wall: "#e9e6df", roof: "#8f9aa1", near: "#cfd2cd", panel: "#1d3557", tank: "#7aa6b8", unit: "#f3f4f3", skylight: "#bfe3f2", block: "#d9cdb8", selected: "#f59e0b" };
-
-function panelTexture() {
-  const c = document.createElement("canvas");
-  c.width = 128; c.height = 64;
-  const g = c.getContext("2d")!;
-  g.fillStyle = "#ffffff"; g.fillRect(0, 0, 128, 64);
-  g.strokeStyle = "rgba(0,0,0,.35)"; g.lineWidth = 1;
-  for (let x = 0; x <= 128; x += 10.67) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, 64); g.stroke(); }
-  for (let y = 0; y <= 64; y += 10.67) { g.beginPath(); g.moveTo(0, y); g.lineTo(128, y); g.stroke(); }
-  g.strokeStyle = "#e8edf2"; g.lineWidth = 4; g.strokeRect(1, 1, 126, 62);
-  return new THREE.CanvasTexture(c);
-}
-
-function prism(poly: Pt[], h: number, side: THREE.Material, top: THREE.Material) {
-  const shape = new THREE.Shape(poly.map(([x, y]) => new THREE.Vector2(x, y)));
-  const g = new THREE.ExtrudeGeometry(shape, { depth: h, bevelEnabled: false });
-  g.rotateX(-Math.PI / 2);
-  const m = new THREE.Mesh(g, [top, side]);
-  m.castShadow = m.receiveShadow = true;
-  m.add(new THREE.LineSegments(new THREE.EdgesGeometry(g, 20), new THREE.LineBasicMaterial({ color: "#5d676d", transparent: true, opacity: 0.55 })));
-  return m;
 }
 
 function clear(group: THREE.Group) {
   group.traverse((o) => {
     const m = o as THREE.Mesh;
     m.geometry?.dispose();
-    for (const x of m.material ? (Array.isArray(m.material) ? m.material : [m.material]) : []) x.dispose();
+    for (const x of m.material ? (Array.isArray(m.material) ? m.material : [m.material]) : []) {
+      if (o instanceof THREE.Sprite) (x as THREE.SpriteMaterial).map?.dispose(); // labels own their picture
+      x.dispose();
+    }
     if (o instanceof THREE.InstancedMesh) o.dispose();
   });
   group.clear();
@@ -70,11 +61,18 @@ class World {
   site = new THREE.Group();
   panels = new THREE.Group();
   things = new THREE.Group();
-  sun = new THREE.DirectionalLight("#fff6e0", 3);
-  sky = new THREE.HemisphereLight("#ffffff", "#9aa391", 1.5);
-  texture = panelTexture();
+  marks = new THREE.Group();
+  sun = new THREE.DirectionalLight("#fff3dc", 3);
+  fill = new THREE.HemisphereLight("#dcebf7", "#8f987c", 1);
+  textures = makeTextures();
+  ground: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshStandardMaterial>;
+  pmrem: THREE.PMREMGenerator;
+  sky: THREE.Texture | null = null;
+  env: THREE.WebGLRenderTarget | null = null;
+  private envTimer = 0;
   ids: string[] = [];
   radius = 50;
+  height = 9;
   /** Outline the camera was last aimed at. Kept here so a new view always aims itself. */
   framed: Pt[] | null = null;
   private frame = 0;
@@ -84,18 +82,25 @@ class World {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.domElement.style.display = "block";
     this.renderer.domElement.style.touchAction = "none";
     host.appendChild(this.renderer.domElement);
-    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.05;
-    this.scene.background = new THREE.Color(COLORS.sky);
+    this.pmrem = new THREE.PMREMGenerator(this.renderer);
     this.sun.castShadow = true;
-    this.sun.shadow.mapSize.set(2048, 2048);
-    this.sun.shadow.normalBias = 0.15;
-    this.scene.add(this.site, this.panels, this.things, this.sky, this.sun, this.sun.target);
+    this.sun.shadow.mapSize.set(4096, 4096);
+    this.sun.shadow.normalBias = 0.12;
+    this.sun.shadow.radius = 3;
+    const far = new THREE.Mesh(new THREE.PlaneGeometry(9000, 9000), new THREE.MeshStandardMaterial({ color: GROUND_COLOR, roughness: 1 }));
+    far.rotation.x = -Math.PI / 2;
+    far.position.y = -0.4;
+    // The map picture is in web-map scale, which is slightly longer north-south than real metres.
+    this.ground = new THREE.Mesh(new THREE.PlaneGeometry(GROUND_M, GROUND_M * (110_574 / 111_320)), new THREE.MeshStandardMaterial({ color: GROUND_COLOR, roughness: 1 }));
+    this.ground.rotation.x = -Math.PI / 2;
+    this.ground.receiveShadow = true;
+    this.scene.add(far, this.ground, this.site, this.panels, this.things, this.marks, this.fill, this.sun, this.sun.target);
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
-    this.controls.maxPolarAngle = Math.PI / 2.1;
+    this.controls.maxPolarAngle = Math.PI / 2.08;
     this.controls.addEventListener("change", this.draw);
   }
 
@@ -114,31 +119,66 @@ class World {
     this.draw();
   };
 
-  look(height: number) {
+  look = (view: ViewName) => {
     const d = this.radius / Math.sin((this.camera.fov * Math.PI) / 360) / Math.min(1, this.camera.aspect * 1.1);
-    this.camera.position.set(-d * 0.42, height + d * 0.66, d * 0.62);
-    this.controls.target.set(0, height * 0.6, 0);
-    this.controls.minDistance = 8;
+    const at: Record<ViewName, [number, number, number]> = { "3d": [-0.56, 0.27, 0.72], top: [0, 1, 0.001], front: [0, 0.16, 1] };
+    const [x, y, z] = at[view].map((n) => n * (view === "3d" ? 0.88 : 1));
+    this.camera.position.set(x * d, this.height + y * d, z * d);
+    this.controls.target.set(0, this.height * 0.6, 0);
+    this.controls.minDistance = 6;
     this.controls.maxDistance = d * 3;
     this.controls.update();
+    this.draw();
+  };
+
+  picture = () => { this.renderer.render(this.scene, this.camera); return this.renderer.domElement.toDataURL("image/png"); };
+
+  setSky(sun: ReturnType<typeof sunAt>) {
+    const { texture, horizon } = makeSky(sun);
+    this.sky?.dispose();
+    this.sky = texture;
+    this.scene.background = texture;
+    // Reflections are slow to prepare, so while the sun is moving they wait until it stops.
+    clearTimeout(this.envTimer);
+    if (this.env) this.envTimer = window.setTimeout(this.reflect, 300); else this.reflect();
+    this.scene.fog = new THREE.Fog(horizon, this.radius * 6 + 250, this.radius * 18 + 1600);
   }
 
+  private reflect = () => {
+    if (!this.sky) return;
+    const env = this.pmrem.fromEquirectangular(this.sky);
+    this.env?.dispose();
+    this.env = env;
+    this.scene.environment = env.texture;
+    this.draw();
+  };
+
   dispose() {
+    clearTimeout(this.envTimer);
     cancelAnimationFrame(this.frame);
     this.controls.dispose();
-    for (const g of [this.site, this.panels, this.things]) clear(g);
-    this.texture.dispose();
+    for (const g of [this.site, this.panels, this.things, this.marks]) clear(g);
+    for (const t of Object.values(this.textures)) t.dispose();
+    this.ground.material.map?.dispose();
+    this.sky?.dispose();
+    this.env?.dispose();
+    this.pmrem.dispose();
     this.renderer.dispose();
     this.renderer.domElement.remove();
   }
 }
 
+const HIT = new THREE.Color("#ff8a00");
+
 export default function RoofScene(props: SceneProps) {
-  const { outline, neighbours, lat, height, layout, obstacles, selected, month, hour, showShade, mode = "look", label } = props;
+  const { outline, origin, neighbours, neighbourHeight = DEFAULT_NEIGHBOUR_HEIGHT, lat, height, pitch = 0, portrait = false, layout, obstacles, selected,
+    month, hour, showShade, showSizes, mode = "look", measure, handle, label } = props;
   const host = useRef<HTMLDivElement>(null);
   const world = useRef<World | null>(null);
   const latest = useRef(props);
   useEffect(() => { latest.current = props; });
+
+  useImperativeHandle(handle, () => ({ view: (v) => world.current?.look(v), picture: () => world.current?.picture() ?? null }), []);
 
   // Create the view once, and handle clicks and drags.
   useEffect(() => {
@@ -151,25 +191,58 @@ export default function RoofScene(props: SceneProps) {
     ro.observe(el);
     const ray = new THREE.Raycaster();
     const canvas = w.renderer.domElement;
-    let down: { x: number; y: number; thing: number | null } | null = null;
-    const aim = (e: PointerEvent) => {
+    let down: { x: number; y: number; thing: number | null; brush: Set<string> | null } | null = null;
+    const aim = (e: { clientX: number; clientY: number }) => {
       const r = canvas.getBoundingClientRect();
       ray.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), w.camera);
     };
-    const onRoof = (): Pt | null => {
-      const p = ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -latest.current.height), new THREE.Vector3());
+    const pointAt = (y: number): Pt | null => {
+      const p = ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -y), new THREE.Vector3());
       return p ? [p.x, -p.z] : null;
     };
+    /** Where the pointer meets the roof, allowing for its slope. */
+    const roofPoint = (): Pt | null => {
+      const { outline: o, height: h, pitch: s = 0 } = latest.current;
+      const rise = roofRise(o, wallAngle(o), s);
+      let p = pointAt(h);
+      for (let i = 0; i < 4 && p && s; i++) p = pointAt(h + rise(p).rise);
+      return p;
+    };
+    const thingAt = () => {
+      let o: THREE.Object3D | null = ray.intersectObjects(w.things.children, true)[0]?.object ?? null;
+      while (o && o.userData.index == null) o = o.parent;
+      return o ? (o.userData.index as number) : null;
+    };
+    const brush = () => {
+      const hit = ray.intersectObjects(w.panels.children, false)[0];
+      if (hit?.instanceId == null || !down?.brush) return;
+      const mesh = hit.object as THREE.InstancedMesh;
+      down.brush.add(w.ids[hit.instanceId]);
+      mesh.setColorAt(hit.instanceId, HIT);
+      mesh.instanceColor!.needsUpdate = true;
+      w.draw();
+    };
     const press = (e: PointerEvent) => {
+      if (e.button !== 0) return;
       aim(e);
-      const hit = latest.current.onMove ? ray.intersectObjects(w.things.children, false)[0] : undefined;
-      down = { x: e.clientX, y: e.clientY, thing: hit ? (hit.object.userData.index as number) : null };
-      if (hit) { w.controls.enabled = false; latest.current.onSelect?.(down.thing); }
+      const p = latest.current;
+      const thing = p.onMove && (p.mode ?? "look") === "look" ? thingAt() : null;
+      down = { x: e.clientX, y: e.clientY, thing, brush: p.mode === "panel" ? new Set() : null };
+      if (thing != null) { w.controls.enabled = false; p.onSelect?.(thing); }
+      if (down.brush) { brush(); if (down.brush.size) w.controls.enabled = false; }
     };
     const move = (e: PointerEvent) => {
-      if (down?.thing == null || Math.hypot(e.clientX - down.x, e.clientY - down.y) < 4) return;
+      if (!down) return;
+      if (down.brush?.size) {
+        // A fast drag reports few positions, so check the points in between too.
+        const { x, y } = down, n = Math.min(200, Math.ceil(Math.hypot(e.clientX - x, e.clientY - y) / 4));
+        for (let i = 1; i <= n; i++) { aim({ clientX: x + ((e.clientX - x) * i) / n, clientY: y + ((e.clientY - y) * i) / n }); brush(); }
+        down.x = e.clientX; down.y = e.clientY;
+        return;
+      }
+      if (down.thing == null || Math.hypot(e.clientX - down.x, e.clientY - down.y) < 4) return;
       aim(e);
-      const p = onRoof();
+      const p = latest.current.obstacles[down.thing]?.kind === "tree" ? pointAt(0) : roofPoint();
       const mesh = w.things.children.find((c) => c.userData.index === down!.thing);
       if (p && mesh) { mesh.position.x = p[0]; mesh.position.z = -p[1]; mesh.userData.moved = p; w.draw(); }
     };
@@ -179,6 +252,7 @@ export default function RoofScene(props: SceneProps) {
       down = null;
       if (!start) return;
       const p = latest.current;
+      if (start.brush) { if (start.brush.size) p.onPanels?.([...start.brush]); return; }
       if (start.thing != null) {
         const to = w.things.children.find((c) => c.userData.index === start.thing)?.userData.moved as Pt | undefined;
         if (to) p.onMove?.(start.thing, to[0], to[1]);
@@ -186,10 +260,9 @@ export default function RoofScene(props: SceneProps) {
       }
       if (Math.hypot(e.clientX - start.x, e.clientY - start.y) > 5 || e.target !== canvas) return;
       aim(e);
-      if (p.mode === "place") { const at = onRoof(); if (at) p.onPlace?.(at[0], at[1]); return; }
-      if (p.mode === "panel") {
-        const hit = ray.intersectObjects(w.panels.children, false)[0];
-        if (hit?.instanceId != null) p.onPanel?.(w.ids[hit.instanceId]);
+      if (p.mode === "place" || p.mode === "measure") {
+        const at = p.mode === "place" && p.onGround ? pointAt(0) : roofPoint();
+        if (at) { if (p.mode === "place") p.onPlace?.(at[0], at[1]); else p.onMeasure?.(at); }
         return;
       }
       p.onSelect?.(null);
@@ -207,22 +280,36 @@ export default function RoofScene(props: SceneProps) {
     };
   }, []);
 
-  // Building, ground and neighbours.
+  // The building and the buildings around it.
   useEffect(() => {
     const w = world.current;
     if (!w) return;
     clear(w.site);
-    const mat = (color: string) => new THREE.MeshStandardMaterial({ color, roughness: 0.9 });
     w.radius = Math.max(...outline.map(([x, y]) => Math.hypot(x, y)));
-    const ground = new THREE.Mesh(new THREE.PlaneGeometry(6000, 6000), mat(COLORS.ground));
-    ground.rotation.x = -Math.PI / 2;
-    ground.receiveShadow = true;
-    w.scene.fog = new THREE.Fog(COLORS.sky, w.radius * 8, w.radius * 24 + 500);
-    w.site.add(ground, prism(outline, height, mat(COLORS.wall), mat(COLORS.roof)));
-    for (const n of neighbours ?? []) w.site.add(prism(n, NEIGHBOUR_HEIGHT, mat(COLORS.near), mat(COLORS.near)));
-    if (w.framed !== outline) { w.framed = outline; w.resize(); w.look(height); }
+    w.height = height;
+    w.site.add(makeBuilding(outline, height, wallAngle(outline), pitch, w.textures, { wall: "#ffffff", roof: "#ffffff" }));
+    const walls = ["#e6ddcd", "#d5dde0", "#e9e7e0", "#d9d2c5"], roofs = ["#c9c3b8", "#a9b6bd", "#b7a79a", "#cfd3d2"];
+    (neighbours ?? []).forEach((n, i) => w.site.add(makeBuilding(n, neighbourHeight, wallAngle(n), 0, w.textures, { wall: walls[i % 4], roof: roofs[(i * 3) % 4] })));
+    if (w.framed !== outline) { w.framed = outline; w.resize(); w.look("3d"); }
     w.draw();
-  }, [outline, neighbours, height]);
+  }, [outline, neighbours, neighbourHeight, height, pitch]);
+
+  // Real roads and land use on the ground. The view works without them.
+  useEffect(() => {
+    const w = world.current;
+    if (!w) return;
+    const stop = new AbortController();
+    makeGround(origin[0], origin[1], stop.signal).then((map) => {
+      if (!map) return;
+      if (stop.signal.aborted || world.current !== w) { map.dispose(); return; }
+      w.ground.material.map?.dispose();
+      w.ground.material.map = map;
+      w.ground.material.color.set("#ffffff");
+      w.ground.material.needsUpdate = true;
+      w.draw();
+    });
+    return () => stop.abort();
+  }, [origin]);
 
   // Panels.
   useEffect(() => {
@@ -231,57 +318,102 @@ export default function RoofScene(props: SceneProps) {
     clear(w.panels);
     w.ids = layout.panels.map((p) => p.id);
     if (layout.panels.length) {
-      const m = new THREE.InstancedMesh(new THREE.BoxGeometry(PANEL_U, 0.05, PANEL_V),
-        new THREE.MeshStandardMaterial({ map: w.texture, roughness: 0.35, metalness: 0.2 }), layout.panels.length);
+      const type = panelType(layout.watt);
+      // The shade view uses plain colours, because red is hard to see through the dark cells.
+      const face = showShade
+        ? new THREE.MeshStandardMaterial({ roughness: 0.8 })
+        : new THREE.MeshStandardMaterial({ map: w.textures.panel, roughness: 0.16, metalness: 0.35, envMapIntensity: 1.15 });
+      const rim = new THREE.MeshStandardMaterial({ color: "#b9c1c7", roughness: 0.4, metalness: 0.8 });
+      const m = new THREE.InstancedMesh(new THREE.BoxGeometry(type.long, 0.045, type.short), [rim, rim, face, rim, rim, rim], layout.panels.length);
       const t = new THREE.Object3D();
-      const good = new THREE.Color(COLORS.panel), poor = new THREE.Color("#ef4444"), c = new THREE.Color();
+      const tilt = new THREE.Quaternion(), turn = new THREE.Quaternion(), flat = new THREE.Quaternion();
+      turn.setFromAxisAngle(new THREE.Vector3(0, 1, 0), layout.angle);
+      flat.setFromAxisAngle(new THREE.Vector3(0, 1, 0), portrait ? Math.PI / 2 : 0);
+      const rise = roofRise(outline, layout.angle, pitch);
+      const good = new THREE.Color(showShade ? "#2f66b8" : "#ffffff"), poor = new THREE.Color("#e8261a"), c = new THREE.Color();
       layout.panels.forEach((p, i) => {
-        t.position.set(p.x, height + 0.14, -p.y);
-        t.rotation.y = layout.angle;
+        const r = rise([p.x, p.y]);
+        t.position.set(p.x, height + r.rise + 0.13, -p.y);
+        // North of the ridge the roof falls to the north (-z), south of it to the south.
+        tilt.setFromAxisAngle(new THREE.Vector3(1, 0, 0), (-r.side * pitch * Math.PI) / 180);
+        t.quaternion.copy(turn).multiply(tilt).multiply(flat);
         t.updateMatrix();
         m.setMatrixAt(i, t.matrix);
-        m.setColorAt(i, showShade ? c.copy(good).lerp(poor, Math.min(p.shade / 0.2, 1)) : good);
+        m.setColorAt(i, showShade ? c.copy(good).lerp(poor, Math.min(p.shade / 0.15, 1)) : good);
       });
-      m.castShadow = false;
-      m.receiveShadow = true;
+      m.castShadow = m.receiveShadow = true;
       w.panels.add(m);
     }
     w.draw();
-  }, [layout, height, showShade]);
+  }, [layout, outline, height, pitch, portrait, showShade]);
 
-  // Things on the roof.
+  // Things on and around the roof.
   useEffect(() => {
     const w = world.current;
     if (!w) return;
     clear(w.things);
     const angle = wallAngle(outline);
+    const rise = roofRise(outline, angle, pitch);
     obstacles.forEach((o, i) => {
-      const h = Math.max(o.h, 0.12);
-      const g = o.kind === "tank" ? new THREE.CylinderGeometry(0.5, 0.5, 1, 28) : new THREE.BoxGeometry(1, 1, 1);
-      const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: selected === i ? COLORS.selected : COLORS[o.kind], roughness: 0.6 }));
-      m.scale.set(o.w, h, o.d);
-      m.rotation.y = angle;
-      m.position.set(o.x, height + h / 2, -o.y);
-      m.castShadow = m.receiveShadow = true;
-      m.userData.index = i;
-      w.things.add(m);
+      const g = makeThing(o, w.textures, selected === i);
+      const r = o.kind === "tree" ? { rise: -height, side: 0 } : rise([o.x, o.y]);
+      g.position.set(o.x, height + r.rise, -o.y);
+      g.rotation.y = angle;
+      if (o.kind === "zone" || o.kind === "skylight") g.rotateX((-r.side * pitch * Math.PI) / 180);
+      g.userData.index = i;
+      w.things.add(g);
     });
     w.draw();
-  }, [obstacles, selected, height, outline]);
+  }, [obstacles, selected, height, pitch, outline]);
 
-  // Sun position.
+  // Wall lengths and the measuring line.
+  useEffect(() => {
+    const w = world.current;
+    if (!w) return;
+    clear(w.marks);
+    const size = Math.max(1.1, w.radius * 0.045);
+    const rise = roofRise(outline, wallAngle(outline), pitch);
+    const at = (p: Pt, lift = 0.6) => new THREE.Vector3(p[0], height + rise(p).rise + lift, -p[1]);
+    const note = (a: Pt, b: Pt, color: string) => {
+      const l = makeLabel(`${Math.hypot(b[0] - a[0], b[1] - a[1]).toFixed(1)} m`, size, color);
+      l.position.copy(at([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], size * 0.7));
+      w.marks.add(l);
+    };
+    if (showSizes) outline.forEach((a, i) => { const b = outline[(i + 1) % outline.length]; if (Math.hypot(b[0] - a[0], b[1] - a[1]) > w.radius * 0.12) note(a, b, "#0f172a"); });
+    if (measure?.length) {
+      for (const p of measure) {
+        const dot = new THREE.Mesh(new THREE.SphereGeometry(size * 0.22, 16, 12), new THREE.MeshBasicMaterial({ color: "#e11d48", depthTest: false }));
+        dot.position.copy(at(p, 0.2));
+        dot.renderOrder = 9;
+        w.marks.add(dot);
+      }
+      if (measure.length === 2) {
+        const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(measure.map((p) => at(p, 0.2))), new THREE.LineBasicMaterial({ color: "#e11d48", depthTest: false }));
+        line.renderOrder = 9;
+        w.marks.add(line);
+        note(measure[0], measure[1], "#e11d48");
+      }
+    }
+    w.draw();
+  }, [showSizes, measure, outline, height, pitch]);
+
+  // Sun, shadows and sky.
   useEffect(() => {
     const w = world.current;
     if (!w) return;
     const s = sunAt(lat, month, hour);
-    w.sun.intensity = s ? 1.4 + 1.8 * s.up : 0;
-    w.sky.intensity = s ? 1.9 : 0.8;
+    const low = s ? Math.max(0, 1 - s.up / 0.45) : 1;
+    w.sun.intensity = s ? 1.6 + 2.9 * s.up : 0;
+    w.sun.color.set("#fff6e6").lerp(new THREE.Color("#ffb066"), low * 0.8);
+    w.fill.intensity = s ? 0.15 + 0.2 * s.up : 0.25;
+    w.scene.environmentIntensity = s ? 0.5 : 0.2;
     if (s) {
-      const d = w.radius * 3 + 100, r = w.radius * 1.3 + 20;
+      const r = w.radius * 1.5 + 45, d = r * 3 + 100;
       w.sun.position.set(s.east * d, s.up * d, -s.north * d);
       Object.assign(w.sun.shadow.camera, { left: -r, right: r, top: r, bottom: -r, near: 1, far: d * 2 });
       w.sun.shadow.camera.updateProjectionMatrix();
     }
+    w.setSky(s);
     w.draw();
   }, [lat, month, hour, outline]);
 

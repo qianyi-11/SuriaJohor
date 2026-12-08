@@ -40,6 +40,8 @@ export interface SiteAnswers {
 export interface LayoutInput {
   panels: number; shade_loss: number; height_m: number; setback_m: number; walkway_every: number;
   target_panels: number | null; obstacles: Obstacle[]; removed: string[];
+  /** Missing in designs saved before these tools existed. */
+  panel_watt?: number; portrait?: boolean; pitch_deg?: number; neighbour_height_m?: number;
 }
 export type CheckStatus = "ok" | "todo" | "stop";
 export interface Check { id: string; status: CheckStatus; text: string; action: string | null; who: string | null; policy_id: string | null }
