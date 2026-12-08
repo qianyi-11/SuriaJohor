@@ -44,7 +44,10 @@ def _park(db: Session, slug: str) -> Park:
 
 @router.get("/parks/{slug}/buildings.geojson", tags=["parks"])
 def park_buildings_geojson(slug: str, db: Session = Depends(get_db)):
-    """Every roof in the park as GeoJSON, coloured by solar score on the map."""
+    """Every roof in the park as GeoJSON, coloured by solar score on the map.
+
+    Storage tanks are marked: the map hides them, but the 3D view still shows them next to a factory.
+    """
     park = _park(db, slug)
     rows = db.scalars(
         select(Building).where(Building.park_id == park.id).options(selectinload(Building.roof))
@@ -65,6 +68,7 @@ def park_buildings_geojson(slug: str, db: Session = Depends(get_db)):
                 "max_kwp": r.max_kwp if r else None,
                 "max_annual_kwh": r.max_annual_kwh if r else None,
                 "method": r.method if r else None,
+                "tank": roof_service.looks_like_tank(b.footprint),
             },
         })
     return {"type": "FeatureCollection", "features": features,
@@ -74,10 +78,11 @@ def park_buildings_geojson(slug: str, db: Session = Depends(get_db)):
 @router.get("/parks/{slug}/summary", tags=["parks"])
 def park_summary(slug: str, db: Session = Depends(get_db)):
     park = _park(db, slug)
+    tanks = roof_service.tank_ids(db, park.id)
     q = (select(func.count(RoofAssessment.id), func.coalesce(func.sum(RoofAssessment.max_kwp), 0),
                 func.coalesce(func.sum(RoofAssessment.max_annual_kwh), 0))
          .join(Building, Building.id == RoofAssessment.building_id)
-         .where(Building.park_id == park.id, Building.existing_solar.isnot(True)))
+         .where(Building.park_id == park.id, Building.existing_solar.isnot(True), Building.id.notin_(tanks)))
     roofs, kwp, kwh = db.execute(q).one()
     existing = db.scalar(select(func.count(Building.id)).where(Building.park_id == park.id,
                                                                Building.existing_solar.is_(True)))
@@ -127,6 +132,7 @@ def locate(body: LocateIn, db: Session = Depends(get_db)):
     d = 0.0008
     rows = db.scalars(select(Building).where(Building.lat.between(body.lat - d, body.lat + d),
                                              Building.lng.between(body.lng - d, body.lng + d))).all()
+    rows = [b for b in rows if not roof_service.looks_like_tank(b.footprint)]
     if rows:
         def dist(b: Building) -> float:
             return math.hypot((b.lat - body.lat), (b.lng - body.lng) * math.cos(math.radians(body.lat)))

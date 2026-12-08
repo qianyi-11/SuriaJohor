@@ -256,7 +256,8 @@ def update_quote(quote_id: int, body: QuoteStatusIn, db: Session = Depends(get_d
 @router.get("/dashboard", tags=["dashboard"])
 def dashboard(db: Session = Depends(get_db)):
     """State-level view: the adoption funnel, pipeline in MW, and per-park potential."""
-    roofs = db.scalar(select(func.count(RoofAssessment.id))) or 0
+    tanks = roof_service.tank_ids(db)
+    roofs = db.scalar(select(func.count(RoofAssessment.id)).where(RoofAssessment.building_id.notin_(tanks))) or 0
     reports = db.scalar(select(func.count(Report.id))) or 0
     quotes = db.scalar(select(func.count(QuoteRequest.id))) or 0
     quoted = db.scalar(select(func.count(QuoteRequest.id)).where(QuoteRequest.status.in_(["quoted", "won"]))) or 0
@@ -269,7 +270,8 @@ def dashboard(db: Session = Depends(get_db)):
     for p in db.scalars(select(Park).order_by(Park.name)).all():
         kwp, n = db.execute(select(func.coalesce(func.sum(RoofAssessment.max_kwp), 0), func.count(RoofAssessment.id))
                             .join(Building, Building.id == RoofAssessment.building_id)
-                            .where(Building.park_id == p.id, Building.existing_solar.isnot(True))).one()
+                            .where(Building.park_id == p.id, Building.existing_solar.isnot(True),
+                                   Building.id.notin_(tanks))).one()
         existing = db.scalar(select(func.count(Building.id)).where(Building.park_id == p.id,
                                                                    Building.existing_solar.is_(True))) or 0
         n_reports = db.scalar(select(func.count(Report.id)).join(Building, Building.id == Report.building_id)

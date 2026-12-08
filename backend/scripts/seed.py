@@ -115,7 +115,8 @@ def seed_users(db, installers: list[Installer]) -> None:
 def demo_activity(db, n: int) -> None:
     """Sample reports and quote requests so the dashboard funnel isn't empty. Marked as demo."""
     rng = random.Random(42)
-    buildings = db.scalars(select(Building).where(Building.park_id.isnot(None))).all()
+    buildings = [b for b in db.scalars(select(Building).where(Building.park_id.isnot(None)))
+                 if not roof_service.looks_like_tank(b.footprint)]
     installers = db.scalars(select(Installer)).all()
     picks = rng.sample(buildings, min(n, len(buildings)))
     for i, b in enumerate(picks):

@@ -9,6 +9,7 @@ import logging
 import math
 
 import httpx
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from .. import tariffs as T
@@ -33,6 +34,28 @@ def polygon_area_m2(coords: list[list[float]]) -> float:
     for (x1, y1), (x2, y2) in zip(pts, pts[1:] + pts[:1]):
         s += x1 * y2 - x2 * y1
     return abs(s) / 2
+
+
+def looks_like_tank(ring: list[list[float]] | None) -> bool:
+    """True for a near-perfect circle: oil and water storage tanks are mapped as buildings too.
+
+    A circle scores 1 and a square 0.79. Every outline OpenStreetMap tags as a storage tank in our parks
+    scores above 0.98, and the roundest real building scores 0.84.
+    """
+    if not ring or len(ring) < 9:
+        return False
+    kx = 111_320 * math.cos(math.radians(ring[0][1]))
+    pts = [(x * kx, y * 110_574) for x, y in ring]
+    around = sum(math.dist(a, b) for a, b in zip(pts, pts[1:] + pts[:1]))
+    return 4 * math.pi * polygon_area_m2(ring) > 0.93 * around ** 2
+
+
+def tank_ids(db: Session, park_id: int | None = None) -> list[int]:
+    """Outlines to leave out of the roof lists and totals. They stay in the database."""
+    q = select(Building.id, Building.footprint).where(Building.footprint.isnot(None))
+    if park_id is not None:
+        q = q.where(Building.park_id == park_id)
+    return [i for i, ring in db.execute(q) if looks_like_tank(ring)]
 
 
 def score_for(max_kwp: float) -> str:

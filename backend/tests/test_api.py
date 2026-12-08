@@ -1,4 +1,6 @@
 """API checks on a temporary in-memory database (never the real one)."""
+import math
+
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
@@ -8,8 +10,9 @@ from sqlalchemy.pool import StaticPool
 from app.config import get_settings
 from app.db import Base, get_db
 from app.main import app
-from app.models import Building, RoofAssessment
+from app.models import Building, Park, RoofAssessment
 from app.routers import solar
+from app.services.roof import looks_like_tank
 
 SENAI = [117.5, 119.5, 125.6, 110.8, 104.0, 94.1, 102.5, 110.9, 113.7, 116.5, 99.0, 102.0]
 
@@ -105,3 +108,33 @@ def test_the_chosen_panel_grid_is_saved_exactly(client):
                                       "layout": {"panels": 200, **grid}}).json()
     saved = client.get(f"/reports/{r['public_id']}").json()["inputs"]["layout"]
     assert {k: saved[k] for k in grid} == grid
+
+
+def ring(corners, radius_m=20, lat=1.46, lng=103.98):
+    k = radius_m / 111_000
+    pts = [[lng + k * math.cos(2 * math.pi * i / corners), lat + k * math.sin(2 * math.pi * i / corners)] for i in range(corners)]
+    return [*pts, pts[0]]
+
+
+def test_round_outlines_are_tanks_and_factories_are_not():
+    assert looks_like_tank(ring(14)) and looks_like_tank(ring(24))
+    assert not looks_like_tank(ring(4)) and not looks_like_tank(ring(6)) and not looks_like_tank(None)
+    stretched = [[103.98 + (x - 103.98) * 2, y] for x, y in ring(24)]
+    assert not looks_like_tank(stretched)
+
+
+def test_tanks_are_left_out_of_the_totals_but_stay_in_the_3d_view(client):
+    with next(app.dependency_overrides[get_db]()) as db:
+        db.add(Park(id=1, slug="p", name="P", district="Kulai", lat=1.46, lng=103.98, bbox=[1, 103, 2, 104]))
+        for i, outline in ((2, ring(4)), (3, ring(16))):
+            db.add(Building(id=i, park_id=1, source="osm", lat=1.46, lng=103.98, footprint=outline, footprint_m2=1000))
+            db.add(RoofAssessment(building_id=i, method="footprint_estimate", usable_area_m2=650, max_panels=250, max_kwp=100,
+                                  yield_kwh_per_kwp=1300, max_annual_kwh=130000, score="medium", details={}))
+        db.commit()
+    assert client.get("/parks/p/summary").json()["roofs_assessed"] == 1
+    d = client.get("/dashboard").json()
+    assert d["funnel"][0]["count"] == 2  # this factory and the one every test has
+    assert (d["parks"][0]["roofs"], d["parks"][0]["untapped_mwp"]) == (1, 0.1)
+    marks = {f["id"]: f["properties"]["tank"] for f in client.get("/parks/p/buildings.geojson").json()["features"]}
+    assert marks == {2: False, 3: True}
+    assert client.post("/buildings/locate", json={"lat": 1.46, "lng": 103.98}).json()["id"] == 2

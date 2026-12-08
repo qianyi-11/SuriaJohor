@@ -13,7 +13,7 @@ SuriaJohor answers the three blockers in the brief:
 | "Policies keep updating" | A dated policy register (`backend/app/services/policy.py`) with sources. When a rule changes, older reports show a warning |
 | "Financing has to be lined up before anyone commits" | Finds the loan length where the saving covers the instalment, and gives a document checklist for the bank |
 
-The **3D roof designer** draws any of the 618 real roofs from its outline, fills it with panels, keeps clear of
+The **3D roof designer** draws any of the 558 real roofs from its outline, fills it with panels, keeps clear of
 tanks and skylights, models the shade, and holds the system to the official Solar ATAP limit. It tries both panel
 directions and many grid starts and keeps the one that fits the most panels. Owners can pick the
 panel type and direction, set the roof slope, add trees and keep-out areas, brush panels away, measure, play the sun
@@ -35,7 +35,7 @@ backend/    FastAPI + SQLAlchemy (SQLite locally, Supabase Postgres in productio
   app/tariffs.py               All tariff / cost assumptions with sources
   ../frontend/src/lib/roof.ts  Panel layout and shade for any roof shape (plain maths, unit-tested)
   ../frontend/src/lib/scenery.ts  Sky, ground, buildings and objects for the 3D view (all painted in code)
-  scripts/seed.py              Loads parks, 618 real OpenStreetMap roofs, installers, demo users
+  scripts/seed.py              Loads parks, 618 real OpenStreetMap outlines (60 round storage tanks are hidden), installers, demo users
 ```
 
 ```
