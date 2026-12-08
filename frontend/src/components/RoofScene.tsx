@@ -75,6 +75,8 @@ class World {
   texture = panelTexture();
   ids: string[] = [];
   radius = 50;
+  /** Outline the camera was last aimed at. Kept here so a new view always aims itself. */
+  framed: Pt[] | null = null;
   private frame = 0;
 
   constructor(private host: HTMLElement) {
@@ -206,7 +208,6 @@ export default function RoofScene(props: SceneProps) {
   }, []);
 
   // Building, ground and neighbours.
-  const framed = useRef<Pt[] | null>(null);
   useEffect(() => {
     const w = world.current;
     if (!w) return;
@@ -219,7 +220,7 @@ export default function RoofScene(props: SceneProps) {
     w.scene.fog = new THREE.Fog(COLORS.sky, w.radius * 8, w.radius * 24 + 500);
     w.site.add(ground, prism(outline, height, mat(COLORS.wall), mat(COLORS.roof)));
     for (const n of neighbours ?? []) w.site.add(prism(n, NEIGHBOUR_HEIGHT, mat(COLORS.near), mat(COLORS.near)));
-    if (framed.current !== outline) { framed.current = outline; w.resize(); w.look(height); }
+    if (w.framed !== outline) { w.framed = outline; w.resize(); w.look(height); }
     w.draw();
   }, [outline, neighbours, height]);
 
