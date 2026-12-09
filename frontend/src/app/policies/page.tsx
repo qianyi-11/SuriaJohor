@@ -17,9 +17,10 @@ export default function PoliciesPage() {
   return (
     <div className="mx-auto max-w-4xl space-y-5 px-4 py-10">
       <div>
-        <h1 className="text-2xl font-semibold">{t("nav_policies")}</h1>
+        <h1 className="text-2xl font-semibold">{t("pl_title")}</h1>
         <p className="mt-1 max-w-2xl text-slate-600">{t("pl_intro")}</p>
       </div>
+      <p className="rounded-xl bg-amber-50 p-4 text-sm text-amber-950 ring-1 ring-amber-300">🔔 {t("pl_watch")}</p>
       {error && <ErrorBox message={error} />}
       {!list && !error && <Spinner label={t("loading")} />}
       {list?.map((p) => (

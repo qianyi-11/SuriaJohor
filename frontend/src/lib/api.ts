@@ -107,11 +107,22 @@ export interface Lead {
   report_public_id: string; recommended_kwp: number; annual_saving_rm: number; building_name: string | null;
   park_name: string | null;
 }
+export type StepKey = "roofs" | "reports" | "quote_requests" | "quotes_sent" | "won";
+export interface ParkPotential {
+  slug: string; name: string; district: string; lat: number; lng: number; roofs: number; existing_solar: number;
+  untapped_mwp: number; untapped_gwh_per_year: number; saving_rm_per_year: number; co2_tonnes_per_year: number; reports: number;
+}
 export interface Dashboard {
-  funnel: { stage: string; count: number }[]; pipeline_mwp: number; won_mwp: number;
-  parks: { slug: string; name: string; district: string; roofs: number; existing_solar: number; untapped_mwp: number; reports: number }[];
+  steps: { key: StepKey; count: number }[]; pipeline_mwp: number; won_mwp: number;
+  parks: ParkPotential[];
   tariff_mix: Record<string, number>;
   api_usage: { google_solar_today: number; google_solar_daily_cap: number; google_configured: boolean; claude_configured: boolean; claude_today: number; claude_daily_cap: number };
+}
+
+/** How a roof ranks in its park, and the business roofs within reach_km of it. */
+export interface Neighbours {
+  park_roofs: number; rank: number | null; top_percent: number | null; reach_km: number; near_roofs: number;
+  near_with_solar: number; near_with_report: number; near_untapped_mwp: number; near_saving_rm_per_year: number;
 }
 
 export class ApiError extends Error {
@@ -155,6 +166,7 @@ export const api = {
   parkSummary: (slug: string) => request<ParkSummary>(`/parks/${slug}/summary`),
   parkGeojsonUrl: (slug: string) => `${API_URL}/parks/${slug}/buildings.geojson`,
   building: (id: number) => request<Building>(`/buildings/${id}`),
+  neighbours: (id: number) => request<Neighbours>(`/buildings/${id}/neighbours`),
   search: (q: string) => request<SearchHit[]>(`/search?q=${encodeURIComponent(q)}`),
   locate: (lat: number, lng: number) => request<Building>("/buildings/locate", { method: "POST", body: JSON.stringify({ lat, lng }) }),
   readBill: (file: File) => {

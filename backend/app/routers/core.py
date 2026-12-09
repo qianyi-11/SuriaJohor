@@ -2,13 +2,12 @@
 import math
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
-from .. import tariffs
 from ..auth import create_token, current_user, require_role, verify_password
 from ..db import get_db
-from ..models import Building, Park, RoofAssessment, User
+from ..models import Building, Park, User
 from ..schemas import BuildingOut, LocateIn, LoginIn, ParkOut, RoofOut, SearchHit, TokenOut, UserOut
 from ..services import roof as roof_service
 from ..services import search as search_service
@@ -80,25 +79,16 @@ def park_buildings_geojson(slug: str, db: Session = Depends(get_db)):
 @router.get("/parks/{slug}/summary", tags=["parks"])
 def park_summary(slug: str, db: Session = Depends(get_db)):
     park = _park(db, slug)
-    hidden = roof_service.hidden_ids(db, park.id)
-    q = (select(func.count(RoofAssessment.id), func.coalesce(func.sum(RoofAssessment.max_kwp), 0),
-                func.coalesce(func.sum(RoofAssessment.max_annual_kwh), 0))
-         .join(Building, Building.id == RoofAssessment.building_id)
-         .where(Building.park_id == park.id, Building.existing_solar.isnot(True), Building.id.notin_(hidden)))
-    roofs, kwp, kwh = db.execute(q).one()
-    existing = db.scalar(select(func.count(Building.id)).where(Building.park_id == park.id,
-                                                               Building.existing_solar.is_(True)))
-    # Value of the untapped solar if used on site at the LV General avoided rate.
-    lv = tariffs.TARIFFS["LV_GENERAL"]
-    avoided = lv["energy_rm_kwh"] + lv["capacity_rm_kwh"] + lv["network_rm_kwh"] + tariffs.AFA_RM_KWH
+    p = roof_service.park_potential(db, park.id)
     return {
         "park": ParkOut.model_validate(park).model_dump(),
-        "roofs_assessed": roofs,
-        "roofs_with_existing_solar": existing,
-        "untapped_mwp": round(kwp / 1000, 2),
-        "untapped_gwh_per_year": round(kwh / 1e6, 2),
-        "potential_saving_rm_per_year": round(kwh * avoided),
-        "co2_tonnes_per_year": round(kwh * tariffs.GRID_EF_KG_PER_KWH / 1000),
+        "roofs_assessed": p["roofs"],
+        "roofs_with_existing_solar": p["existing_solar"],
+        "untapped_mwp": p["untapped_mwp"],
+        "untapped_gwh_per_year": p["untapped_gwh_per_year"],
+        # Value of the untapped solar if used on site at the LV General avoided rate.
+        "potential_saving_rm_per_year": p["saving_rm_per_year"],
+        "co2_tonnes_per_year": p["co2_tonnes_per_year"],
         "note": "Upper bound: every assessed roof fully covered and all solar used on site.",
     }
 
@@ -118,6 +108,15 @@ def get_building(building_id: int, db: Session = Depends(get_db)):
         roof_service.assess(db, b)
         db.refresh(b)
     return b
+
+
+@router.get("/buildings/{building_id}/neighbours", tags=["buildings"])
+def building_neighbours(building_id: int, db: Session = Depends(get_db)):
+    """How this roof ranks in its park, and the business roofs within 1 km of it."""
+    b = _building(db, building_id)
+    if b.roof is None:
+        roof_service.assess(db, b)
+    return roof_service.neighbours(db, b)
 
 
 @router.post("/buildings/{building_id}/assess", response_model=RoofOut, tags=["buildings"])

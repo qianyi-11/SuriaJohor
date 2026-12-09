@@ -1,14 +1,14 @@
 "use client";
 import dynamic from "next/dynamic";
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 
 import { SCORE_COLORS } from "@/components/SolarMap";
 import { MapsLink } from "@/components/MapsLink";
 import { Badge, Card, ErrorBox, LinkButton, Spinner, Stat } from "@/components/ui";
 import type { TKey } from "@/lib/i18n";
-import { api, type Building, type Park, type ParkSummary, type SearchHit } from "@/lib/api";
+import { api, type Building, type Neighbours, type Park, type ParkSummary, type SearchHit } from "@/lib/api";
 import { num, rm } from "@/lib/format";
-import { useI18n } from "@/lib/i18n";
+import { fill, useI18n } from "@/lib/i18n";
 
 const SolarMap = dynamic(() => import("@/components/SolarMap"), { ssr: false });
 
@@ -21,11 +21,16 @@ export default function MapPage() {
   const [building, setBuilding] = useState<Building | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [focus, setFocus] = useState<{ lat: number; lng: number } | null>(null);
+  const [near, setNear] = useState<Neighbours | null>(null);
+  // A search typed on the home page, or a park picked on the untapped-solar page, arrives in the link.
+  const [startQ, setStartQ] = useState("");
 
   useEffect(() => {
     api.parks().then((p) => {
+      const link = new URLSearchParams(window.location.search);
       setParks(p);
-      setPark(p.find((x) => x.slug === "senai-airport-city") ?? p[0] ?? null);
+      setPark(p.find((x) => x.slug === link.get("park")) ?? p.find((x) => x.slug === "senai-airport-city") ?? p[0] ?? null);
+      setStartQ(link.get("q") ?? "");
     }).catch((e) => setError(e.message));
   }, []);
 
@@ -37,19 +42,20 @@ export default function MapPage() {
   useEffect(() => {
     if (selected == null) return;
     api.building(selected).then(setBuilding).catch((e) => setError(e.message));
+    api.neighbours(selected).then(setNear).catch(() => setNear(null));
   }, [selected]);
 
   const choosePark = (slug: string) => {
     setSummary(null); setSelected(null); setBuilding(null);
     setPark(parks.find((p) => p.slug === slug) ?? null);
   };
-  const chooseRoof = useCallback((id: number) => { setBuilding(null); setSelected(id); }, []);
+  const chooseRoof = useCallback((id: number) => { setBuilding(null); setNear(null); setSelected(id); }, []);
   /** Show a search result: switch to its park if needed, move the map there and open its roof. */
   const show = (hit: SearchHit) => {
     const to = parks.find((p) => p.slug === hit.park_slug);
     if (!to) return;
     if (to.slug !== park?.slug) { setSummary(null); setPark(to); }
-    setBuilding(null);
+    setBuilding(null); setNear(null);
     setSelected(hit.building_id);
     setFocus({ lat: hit.lat, lng: hit.lng });
   };
@@ -71,7 +77,7 @@ export default function MapPage() {
           {parks.map((p) => <option key={p.slug} value={p.slug}>{p.name} ({p.district})</option>)}
         </select>
 
-        <RoofSearch onPick={show} />
+        <RoofSearch key={startQ} initial={startQ} onPick={show} />
 
         {summary ? (
           <Card className="grid grid-cols-2 gap-4">
@@ -110,6 +116,7 @@ export default function MapPage() {
                     <p className="text-xs text-slate-500">{roof.method === "google_solar" ? t("roof_method_g") : t("roof_method_fp")}</p>
                     <LinkButton href={`/report/new?building=${building.id}`} className="w-full">{t("roof_cta")} →</LinkButton>
                     {building.footprint && <LinkButton href={`/design/${building.id}`} variant="ghost" className="w-full">{t("ds_open")}</LinkButton>}
+                    {near && <NeighboursCard n={near} />}
                   </>
                 )}
               </div>
@@ -127,16 +134,14 @@ export default function MapPage() {
 const KIND: Record<SearchHit["kind"], TKey> = { roof: "search_kind_roof", place: "search_kind_place", point: "search_kind_point" };
 
 /** Search by company name, road or place, coordinates, or a link copied from Google Maps. */
-function RoofSearch({ onPick }: { onPick: (hit: SearchHit) => void }) {
+function RoofSearch({ initial, onPick }: { initial: string; onPick: (hit: SearchHit) => void }) {
   const { t } = useI18n();
-  const [q, setQ] = useState("");
+  const [q, setQ] = useState(initial);
   const [hits, setHits] = useState<SearchHit[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  async function run(e: FormEvent) {
-    e.preventDefault();
-    const text = q.trim();
+  async function search(text: string) {
     if (text.length < 2 || busy) return;
     setBusy(true); setError(null);
     try {
@@ -147,6 +152,14 @@ function RoofSearch({ onPick }: { onPick: (hit: SearchHit) => void }) {
     } catch (err) { setError((err as Error).message); setHits(null); }
     finally { setBusy(false); }
   }
+  const run = (e: FormEvent) => { e.preventDefault(); void search(q.trim()); };
+  // Run a search that came in the link once, when the box first appears.
+  const started = useRef(false);
+  useEffect(() => {
+    if (started.current || initial.trim().length < 2) return;
+    started.current = true;
+    void search(initial.trim());
+  });
 
   return (
     <div className="space-y-2">
@@ -176,6 +189,25 @@ function RoofSearch({ onPick }: { onPick: (hit: SearchHit) => void }) {
           })}
         </ul>
       ))}
+    </div>
+  );
+}
+
+/** How this roof ranks in its park, and the factory roofs around it. */
+function NeighboursCard({ n }: { n: Neighbours }) {
+  const { t } = useI18n();
+  return (
+    <div className="rounded-xl bg-sky-50 p-3 text-sm text-slate-700 ring-1 ring-sky-200">
+      <h3 className="font-semibold text-slate-900">{t("nb_title")}</h3>
+      {n.rank != null && n.top_percent != null && (
+        <p className="mt-1">{fill(t("nb_rank"), { rank: n.rank, n: n.park_roofs, top: n.top_percent })}</p>
+      )}
+      {n.near_roofs > 0 && (
+        <p className="mt-1">{fill(t("nb_near"), { km: n.reach_km, n: n.near_roofs, mwp: num(n.near_untapped_mwp, 1), rm: n.near_saving_rm_per_year >= 1e6 ? `${rm(n.near_saving_rm_per_year / 1e6, 1)}m` : rm(n.near_saving_rm_per_year) })}</p>
+      )}
+      {n.near_with_solar > 0 && <p className="mt-1">☀ {fill(t("nb_solar"), { n: n.near_with_solar })}</p>}
+      {n.near_with_report > 0 && <p className="mt-1">{fill(t("nb_reported"), { n: n.near_with_report })}</p>}
+      {n.near_roofs > 0 && <p className="mt-2 text-xs text-slate-600">{t("nb_group")}</p>}
     </div>
   );
 }

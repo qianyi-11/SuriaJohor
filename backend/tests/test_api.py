@@ -146,8 +146,11 @@ def test_homes_and_tanks_are_left_out_of_the_totals_but_stay_in_the_3d_view(clie
         db.commit()
     assert client.get("/parks/p/summary").json()["roofs_assessed"] == 1
     d = client.get("/dashboard").json()
-    assert d["funnel"][0]["count"] == 2  # this factory and the one every test has
+    assert d["steps"][0] == {"key": "roofs", "count": 2}  # this factory and the one every test has
     assert (d["parks"][0]["roofs"], d["parks"][0]["untapped_mwp"]) == (1, 0.1)
+    assert d["parks"][0]["saving_rm_per_year"] > 0 and d["parks"][0]["lat"] == 1.46
+    n = client.get("/buildings/2/neighbours").json()
+    assert (n["park_roofs"], n["rank"], n["top_percent"], n["near_roofs"]) == (1, 1, 100, 0)
     marks = {f["id"]: f["properties"]["hidden"] for f in client.get("/parks/p/buildings.geojson").json()["features"]}
     assert marks == {2: False, 3: True, 4: True}
     assert client.post("/buildings/locate", json={"lat": 1.46, "lng": 103.98}).json()["id"] == 2
@@ -191,3 +194,21 @@ def test_google_maps_links_and_coordinates_are_read():
     assert point_in("https://www.google.com/maps/place/X/@1.5,103.5,17z/data=!3d1.1!4d1.1!3d1.6029!4d103.6752") == (1.6029, 103.6752)
     assert point_in("3.139, 101.686") is None  # Kuala Lumpur is outside Johor
     assert is_short_link("https://maps.app.goo.gl/x") and not is_short_link("https://evil.example/maps.app.goo.gl")
+
+
+def test_neighbours_rank_the_roof_and_count_roofs_within_1_km(client):
+    with next(app.dependency_overrides[get_db]()) as db:
+        db.add(Park(id=7, slug="q", name="Q", district="Kulai", lat=1.5, lng=103.7, bbox=[1, 103, 2, 104]))
+        # (id, lat, lng, kWp, already has solar): 11 is the roof we look at; 14 is ~3 km away.
+        for i, lat, lng, kwp, solar in ((11, 1.5, 103.7, 200, None), (12, 1.503, 103.7, 400, None),
+                                        (13, 1.5, 103.705, 100, True), (14, 1.527, 103.7, 50, None)):
+            db.add(Building(id=i, park_id=7, source="osm", source_ref=f"osm:way/{i}", lat=lat, lng=lng,
+                            footprint=ring(4, lat=lat, lng=lng), footprint_m2=2000, existing_solar=solar))
+            db.add(RoofAssessment(building_id=i, method="footprint_estimate", usable_area_m2=1300, max_panels=400,
+                                  max_kwp=kwp, yield_kwh_per_kwp=1300, max_annual_kwh=kwp * 1300, score="high",
+                                  details={}))
+        db.commit()
+    n = client.get("/buildings/11/neighbours").json()
+    assert (n["park_roofs"], n["rank"], n["top_percent"]) == (4, 2, 50)
+    assert (n["near_roofs"], n["near_with_solar"], n["near_untapped_mwp"]) == (2, 1, 0.4)
+    assert n["near_saving_rm_per_year"] > 0

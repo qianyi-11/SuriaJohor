@@ -21,8 +21,16 @@ save a picture. They can also place the panels themselves: clear the roof, paint
 a box to fill an area, and the savings are worked out from exactly those panels.
 
 The **map search** finds a roof by company name, road or place (free OpenStreetMap search), coordinates, or a link
-copied from Google Maps, and switches to the right industrial park. Roads and land use around the roof are real OpenStreetMap data; walls, doors and
+copied from Google Maps, and switches to the right industrial park. The same search box is on the home page. Roads and land use around the roof are real OpenStreetMap data; walls, doors and
 colours are only for looks.
+
+**Your neighbours**: each roof card shows how the roof ranks in its park for solar size, and the factory roofs within
+1 km of it: how much solar they could hold together, how many already have solar, and how many have checked their roof
+on SuriaJohor.
+
+The **untapped solar** page (`/dashboard`) shows Johor's untapped solar on real roofs, park by park: a bubble map,
+a ranked list with MWp, RM saving and CO₂ for each park, and what has happened on SuriaJohor from roof to signed
+project. Click a park to open it on the map.
 
 ## What's inside
 
@@ -87,7 +95,7 @@ Created by the seed script; the password is `SEED_DEMO_PASSWORD` in `backend/.en
 |---|---|---|
 | SME | sme@demo.suriajohor.my | Map, reports |
 | Installer | installer@demo.suriajohor.my | Quote requests (leads) and status updates |
-| Government | gov@demo.suriajohor.my | State dashboard; can re-scan roofs |
+| Government | gov@demo.suriajohor.my | Untapped solar page; can re-scan roofs |
 
 ## Turning on the real services (all inside free allowances)
 
