@@ -84,7 +84,7 @@ export interface ReportResults {
 }
 export interface Report {
   public_id: string; building: Building; results: ReportResults;
-  inputs: { tariff_code: TariffCode; monthly_kwh: number; max_demand_kw: number | null; profile: Profile; site?: SiteAnswers; layout?: LayoutInput | null; design_reduced_from?: number };
+  inputs: { tariff_code: TariffCode; monthly_kwh: number; max_demand_kw: number | null; profile: Profile; site?: SiteAnswers; layout?: LayoutInput | null; design_reduced_from?: number; company?: string | null };
   recommended_kwp: number; annual_saving_rm: number; created_at: string; policy_updates: PolicyUpdate[];
 }
 export interface Installer {
@@ -156,7 +156,7 @@ export const api = {
   },
   createBill: (b: { tariff_code: TariffCode; monthly_kwh: number; max_demand_kw?: number | null }) =>
     request<Bill>("/bills", { method: "POST", body: JSON.stringify(b) }),
-  createReport: (r: { building_id: number; bill_id?: number | null; bill_token?: string; site?: SiteAnswers; layout?: LayoutInput | null; tariff_code?: TariffCode; monthly_kwh?: number; max_demand_kw?: number | null; profile: Profile }) =>
+  createReport: (r: { building_id: number; bill_id?: number | null; bill_token?: string; site?: SiteAnswers; layout?: LayoutInput | null; company?: string | null; tariff_code?: TariffCode; monthly_kwh?: number; max_demand_kw?: number | null; profile: Profile }) =>
     request<Report>("/reports", { method: "POST", body: JSON.stringify(r) }),
   report: (id: string) => request<Report>(`/reports/${id}`),
   redesign: (id: string, layout: LayoutInput) =>

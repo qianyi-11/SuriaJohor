@@ -2,6 +2,7 @@
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 
+import { MapsLink } from "@/components/MapsLink";
 import { Badge, Button, Card, ErrorBox, Spinner, Stat } from "@/components/ui";
 import { api, clearDraft, loadDraft, type Bill, type Building, type Goal, type LayoutInput, type Profile, type SiteAnswers, type TariffCode } from "@/lib/api";
 import { num } from "@/lib/format";
@@ -57,6 +58,7 @@ function NewReport() {
   const [kwh, setKwh] = useState("");
   const [md, setMd] = useState("");
   const [profile, setProfile] = useState<Profile>("office_hours");
+  const [company, setCompany] = useState("");
   const [site, setSite] = useState<SiteAnswers>(NO_ANSWERS);
   const [design, setDesign] = useState<LayoutInput | null>(null);
   const answer = (patch: Partial<SiteAnswers>) => setSite((s) => ({ ...s, ...patch }));
@@ -96,7 +98,7 @@ function NewReport() {
       const mdNum = md ? Number(md) : null;
       const same = bill && Math.round(bill.monthly_kwh) === kwhNum && bill.tariff_code === tariff && (bill.max_demand_kw ?? null) === mdNum;
       const used = same ? bill : await api.createBill({ tariff_code: tariff, monthly_kwh: kwhNum, max_demand_kw: mdNum });
-      const r = await api.createReport({ building_id: buildingId, bill_id: used.id, bill_token: used.access_token, profile, site, layout: design });
+      const r = await api.createReport({ building_id: buildingId, bill_id: used.id, bill_token: used.access_token, profile, site, layout: design, company: company.trim() || null });
       clearDraft(buildingId);
       router.push(`/report/${r.public_id}`);
     } catch (e) {
@@ -111,13 +113,14 @@ function NewReport() {
     <div className="mx-auto max-w-3xl space-y-6 px-4 py-10">
       <h1 className="text-2xl font-semibold">{t("new_title")}</h1>
       <Card>
-        {!building ? <Spinner label={t("loading")} /> : (
+        {!building ? <Spinner label={t("loading")} /> : (<>
           <div className="grid grid-cols-3 gap-4">
             <Stat value={building.name ?? `${t("roof_unnamed")} #${building.id}`} label={t("roof_unnamed")} />
             <Stat value={`${num(building.footprint_m2)} m²`} label={t("roof_size")} />
             <Stat value={`${num(roof?.max_kwp)} kWp`} label={t("roof_capacity")} accent />
           </div>
-        )}
+          <MapsLink building={building} className="mt-3 inline-block" />
+        </>)}
       </Card>
 
       <Card className="space-y-5">
@@ -167,6 +170,10 @@ function NewReport() {
 
       <Card className="space-y-5">
         <div><h2 className="font-semibold">{t("q_site")}</h2><p className="text-sm text-slate-500">{t("q_site_help")}</p></div>
+        <label className="block text-sm"><span className="text-slate-600">{t("q_company_opt")}</span>
+          <input value={company} maxLength={120} autoComplete="organization" onChange={(e) => setCompany(e.target.value)}
+            className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2" />
+          <span className="mt-1 block text-xs text-slate-500">{t("q_company_help")}</span></label>
         <Choice label={t("q_goal")} value={site.goal} options={GOALS.map((g) => ({ code: g.code, label: t(g.key) }))} onChange={(goal) => answer({ goal })} />
         <Choice label={t("q_owner")} value={site.ownership} onChange={(ownership) => answer({ ownership })}
           options={[{ code: "owner", label: t("q_owner_yes") }, { code: "tenant", label: t("q_owner_rent") }]} />

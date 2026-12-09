@@ -110,6 +110,17 @@ def test_the_chosen_panel_grid_is_saved_exactly(client):
     assert {k: saved[k] for k in grid} == grid
 
 
+
+def test_the_company_name_is_kept_when_the_design_changes(client):
+    def make(company):
+        return client.post("/reports", json={"building_id": 1, "monthly_kwh": 100000, "tariff_code": "MV_GENERAL", "max_demand_kw": 300,
+                                             "company": company}).json()
+    first = make("  Contoh Sdn Bhd ")
+    assert first["inputs"]["company"] == "Contoh Sdn Bhd"
+    assert client.post(f"/reports/{first['public_id']}/redesign", json={"panels": 200}).json()["inputs"]["company"] == "Contoh Sdn Bhd"
+    assert make("   ")["inputs"]["company"] is None
+
+
 def ring(corners, radius_m=20, lat=1.46, lng=103.98):
     k = radius_m / 111_000
     pts = [[lng + k * math.cos(2 * math.pi * i / corners), lat + k * math.sin(2 * math.pi * i / corners)] for i in range(corners)]

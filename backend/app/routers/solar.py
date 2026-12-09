@@ -143,7 +143,8 @@ def create_report(body: ReportIn, db: Session = Depends(get_db),
             raise HTTPException(422, "Upload a bill or enter monthly kWh")
         tariff_code, kwh, md = body.tariff_code, body.monthly_kwh, body.max_demand_kw
     inputs = {"tariff_code": tariff_code, "monthly_kwh": kwh, "max_demand_kw": md, "profile": body.profile,
-              "site": body.site.model_dump(), "layout": body.layout.model_dump() if body.layout else None}
+              "site": body.site.model_dump(), "layout": body.layout.model_dump() if body.layout else None,
+              "company": (body.company or "").strip() or None}
     if body.layout:
         _check_fits_roof(b, body.layout)
         # The roof was drawn before we knew the bill, so bring it down to what Solar ATAP allows and say so.

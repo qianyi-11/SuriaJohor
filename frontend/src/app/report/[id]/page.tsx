@@ -4,6 +4,7 @@ import { useParams } from "next/navigation";
 import { Suspense, useEffect, useMemo, useState } from "react";
 
 import { FinancingCard, PathwaysCard, PolicyNotice } from "@/components/Pathways";
+import { MapsLink } from "@/components/MapsLink";
 import { Badge, Button, Card, ErrorBox, LinkButton, Spinner, Stat } from "@/components/ui";
 import { api, type Match, type MonthRow, type Report } from "@/lib/api";
 import { MONTHS, num, rm } from "@/lib/format";
@@ -42,11 +43,11 @@ function MonthlyChart({ months, selfLabel, exportLabel }: { months: MonthRow[]; 
   );
 }
 
-function QuoteForm({ reportId, installer, onDone }: { reportId: string; installer: Match; onDone: () => void }) {
+function QuoteForm({ reportId, ownCompany, installer, onDone }: { reportId: string; ownCompany: string; installer: Match; onDone: () => void }) {
   const { t } = useI18n();
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
-  const [company, setCompany] = useState("");
+  const [company, setCompany] = useState(ownCompany);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   async function send() {
@@ -115,7 +116,7 @@ function ReportView() {
   if (!r.feasible) return <div className="p-8"><ErrorBox message={r.reason ?? "Not feasible"} /></div>;
 
   const url = typeof window !== "undefined" ? window.location.href : "";
-  const shareText = `SuriaJohor solar report: ${num(r.recommended_kwp, 0)} kWp, save ${rm(r.year1.monthly_saving_rm)}/month, payback ${r.options.purchase.payback_years} years. ${url}`;
+  const shareText = `SuriaJohor solar report${report.inputs.company ? ` for ${report.inputs.company}` : ""}: ${num(r.recommended_kwp, 0)} kWp, save ${rm(r.year1.monthly_saving_rm)}/month, payback ${r.options.purchase.payback_years} years. ${url}`;
   const { purchase, lease, loan } = r.options;
   const a = r.assumptions as Record<string, number> & { as_of: string; sources: { item: string; url: string }[] };
 
@@ -125,6 +126,8 @@ function ReportView() {
         <div>
           <p className="text-sm text-slate-500">{report.building.name ?? `${t("roof_unnamed")} #${report.building.id}`} · {r.tariff_label} · {r.profile_label}</p>
           <h1 className="text-2xl font-semibold">{t("new_title")}</h1>
+          {report.inputs.company && <p className="text-lg font-medium break-words">{report.inputs.company}</p>}
+          <MapsLink building={report.building} />
         </div>
         <div className="flex flex-wrap gap-2 print:hidden">
           <a href={`https://wa.me/?text=${encodeURIComponent(shareText)}`} target="_blank" rel="noreferrer"
@@ -207,7 +210,7 @@ function ReportView() {
               {sent.includes(m.id) ? (
                 <p className="mt-2 text-sm font-medium text-emerald-600">✓ {t("rep_quote_sent")}</p>
               ) : open === m.id ? (
-                <QuoteForm reportId={report.public_id} installer={m} onDone={() => { setSent([...sent, m.id]); setOpen(null); }} />
+                <QuoteForm reportId={report.public_id} ownCompany={report.inputs.company ?? ""} installer={m} onDone={() => { setSent([...sent, m.id]); setOpen(null); }} />
               ) : (
                 <Button variant="ghost" className="mt-2" onClick={() => setOpen(m.id)}>{t("rep_quote")}</Button>
               )}

@@ -3,6 +3,7 @@ import dynamic from "next/dynamic";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 
+import { MapsLink } from "@/components/MapsLink";
 import type { SceneHandle, ViewName } from "@/components/RoofScene";
 import { Button, ErrorBox, Spinner, Stat } from "@/components/ui";
 import { api, saveDraft, type Building, type LayoutInput, type Report } from "@/lib/api";
@@ -183,7 +184,8 @@ function Designer({ building, report }: { building: Building; report: Report | n
   const kwp = kwpOf(panels, design.panel_watt);
   const energy = kwp * (building.roof?.yield_kwh_per_kwp ?? 0) * (1 - layout.shadeLoss);
   const tooBig = limit != null && kwp > limit.max_kwp * 1.001;
-  const name = building.name ?? `${t("roof_unnamed")} #${building.id}`;
+  const roofName = building.name ?? `${t("roof_unnamed")} #${building.id}`;
+  const name = report?.inputs.company ? `${report.inputs.company} · ${roofName}` : roofName;
 
   async function finish() {
     const body: LayoutInput = { ...design, ...grid, panels, shade_loss: Number(layout!.shadeLoss.toFixed(4)) };
@@ -245,6 +247,7 @@ function Designer({ building, report }: { building: Building; report: Report | n
         <div>
           <h1 className="text-xl font-semibold">{t("ds_title")}</h1>
           <p className="text-sm text-slate-500">{name}</p>
+          <MapsLink building={building} />
         </div>
         <div className="grid grid-cols-2 gap-4">
           <Stat value={`${num(kwp, 1)} kWp`} label={`${num(panels)} ${t("roof_panels")}`} accent={!tooBig} />

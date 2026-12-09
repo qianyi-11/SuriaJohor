@@ -144,6 +144,8 @@ class ReportIn(BaseModel):
     bill_token: str | None = None
     site: SiteIn = Field(default_factory=SiteIn)
     layout: LayoutIn | None = None
+    # Shown on the report, so anyone with its link can read it.
+    company: str | None = Field(default=None, max_length=120)
     # Used when no bill is attached:
     tariff_code: TariffCode = "LV_GENERAL"
     monthly_kwh: float | None = Field(default=None, gt=0)

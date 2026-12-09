@@ -3,6 +3,7 @@ import dynamic from "next/dynamic";
 import { useCallback, useEffect, useState } from "react";
 
 import { SCORE_COLORS } from "@/components/SolarMap";
+import { MapsLink } from "@/components/MapsLink";
 import { Badge, Card, ErrorBox, LinkButton, Spinner, Stat } from "@/components/ui";
 import { api, type Building, type Park, type ParkSummary } from "@/lib/api";
 import { num, rm } from "@/lib/format";
@@ -84,6 +85,7 @@ export default function MapPage() {
                   <h2 className="font-semibold">{building.name ?? t("roof_unnamed")} <span className="text-slate-400">#{building.id}</span></h2>
                   {roof && <Badge tone={roof.score === "high" ? "green" : roof.score === "medium" ? "amber" : "slate"}>{roof.score}</Badge>}
                 </div>
+                <MapsLink building={building} className="-mt-3 block" />
                 {roof && (
                   <>
                     <div className="grid grid-cols-2 gap-4">

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { bestGrid, inside, kwpOf, layoutRoof, ridgeOf, roofRise, rotate, sunAt, toMetres, wallAngle } from "../src/lib/roof.ts";
+import { bestGrid, inside, kwpOf, layoutRoof, pointOnRoof, ridgeOf, roofRise, rotate, sunAt, toMetres, wallAngle } from "../src/lib/roof.ts";
 
 const PANEL_U = 2.28, PANEL_V = 1.13;
 
@@ -145,4 +145,12 @@ test("no start along the wall beats the one the best grid picks", () => {
       assert.ok(layoutRoof(lShape, LAT, { ...base, portrait, shift_u: i / 100, shift_v: best.shift_v }).panels.length <= best.count);
     }
   }
+});
+
+test("the map pin is always on the roof, even for a U shape", () => {
+  const u = [[0, 0], [30, 0], [30, 20], [20, 20], [20, 5], [10, 5], [10, 20], [0, 20]];
+  assert.ok(!inside([15, 11], u));
+  assert.ok(inside(pointOnRoof([15, 11], u), u));
+  assert.deepEqual(pointOnRoof([5, 10], u), [5, 10]);
+  assert.deepEqual(pointOnRoof([1, 2], []), [1, 2]);
 });

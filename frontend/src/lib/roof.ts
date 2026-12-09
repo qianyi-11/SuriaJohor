@@ -90,6 +90,22 @@ export function inside([x, y]: Pt, poly: Pt[]): boolean {
   return hit;
 }
 
+/** The given point if it is on the roof. The middle of an L or U shape can be outside it, so then a point in its widest part. */
+export function pointOnRoof(p: Pt, ring: Pt[]): Pt {
+  if (ring.length < 3 || inside(p, ring)) return p;
+  const ys = ring.map((q) => q[1]), lo = Math.min(...ys), hi = Math.max(...ys);
+  let best = p, widest = 0;
+  for (let i = 1; i < 20; i++) {
+    const y = lo + ((hi - lo) * i) / 20;
+    const xs = ring.flatMap((a, n) => {
+      const b = ring[(n + 1) % ring.length];
+      return a[1] > y !== b[1] > y ? [a[0] + ((b[0] - a[0]) * (y - a[1])) / (b[1] - a[1])] : [];
+    }).sort((a, b) => a - b);
+    for (let n = 0; n + 1 < xs.length; n += 2) if (xs[n + 1] - xs[n] > widest) { widest = xs[n + 1] - xs[n]; best = [(xs[n] + xs[n + 1]) / 2, y]; }
+  }
+  return best;
+}
+
 /** Ridge position and half width of a two-sided roof, in the roof frame. */
 export function ridgeOf(poly: Pt[], angle: number) {
   const vs = poly.map((p) => rotate(p, -angle)[1]);
