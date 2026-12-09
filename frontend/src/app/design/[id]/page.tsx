@@ -15,9 +15,9 @@ import { useSite } from "@/lib/useSite";
 const RoofScene = dynamic(() => import("@/components/RoofScene"), { ssr: false });
 
 type Design = Required<Omit<LayoutInput, "panels" | "shade_loss">>;
-type Tool = "look" | "panel" | "measure" | ObstacleKind;
+type Tool = "look" | "panel" | "add" | "area" | "measure" | ObstacleKind;
 const START: Design = {
-  height_m: DEFAULT_HEIGHT, setback_m: 1, walkway_every: 10, target_panels: null, obstacles: [], removed: [],
+  height_m: DEFAULT_HEIGHT, setback_m: 1, walkway_every: 10, target_panels: null, obstacles: [], removed: [], placed: null,
   panel_watt: 550, portrait: false, pitch_deg: 0, neighbour_height_m: DEFAULT_NEIGHBOUR_HEIGHT,
   direction: "best", shift_u: 0, shift_v: 0,
 };
@@ -103,9 +103,10 @@ function Designer({ building, report }: { building: Building; report: Report | n
   const [error, setError] = useState<string | null>(null);
   const scene = useRef<SceneHandle | null>(null);
 
-  // Removed panels are known by their place in the grid, so the grid stays still while there are any.
+  // Removed and placed panels are known by their place in the grid, so the grid stays still while there are any.
   const { setback_m, walkway_every, obstacles, panel_watt, pitch_deg, direction, portrait, shift_u, shift_v } = design;
-  const fixed = direction == null || design.removed.length > 0;
+  const manual = design.placed != null;
+  const fixed = direction == null || design.removed.length > 0 || manual;
   const grid = useMemo(() => {
     if (!site || fixed) return { portrait, shift_u, shift_v };
     const best = bestGrid(site.outline, { setback_m, walkway_every, obstacles, panel_watt, pitch_deg }, direction === "best" ? undefined : direction === "short");
@@ -136,12 +137,15 @@ function Designer({ building, report }: { building: Building; report: Report | n
       if (allowed(o.kind, [o.x + x, o.y + y])) { addThing({ ...o, x: o.x + x, y: o.y + y }); return; }
     }
   };
-  // With a fixed number of panels, take the removed ones off the number too; otherwise new ones would fill the gap.
-  const removePanels = (ids: string[]) => change({
-    ...grid,
-    removed: [...design.removed, ...ids],
-    target_panels: design.target_panels == null ? null : Math.max(1, Math.min(design.target_panels, layout?.panels.length ?? 1) - ids.length),
-  });
+  // Changing panels by hand starts from the panels on the roof now, and keeps exactly what the user leaves there.
+  const shown = () => (layout?.panels ?? []).map((p) => p.id);
+  const placePanels = (placed: string[]) => change({ ...grid, placed, removed: [], target_panels: null });
+  const removePanels = (ids: string[]) => { const gone = new Set(ids); placePanels(shown().filter((id) => !gone.has(id))); };
+  const addPanels = (ids: string[]) => placePanels([...new Set([...shown(), ...ids])]);
+  const clearPanels = () => { placePanels([]); setTool("add"); setMeasure([]); setSelected(null); };
+  const autoPanels = () => change({ placed: null, removed: [], target_panels: null });
+  /** Settings that move the grid start the roof again, because placed panels are known by their place in it. */
+  const regrid = { removed: [], placed: null };
   const restorePanels = () => change({ removed: [], target_panels: design.target_panels == null ? null : design.target_panels + design.removed.length });
   const pickTool = (id: Tool) => { setTool(tool === id ? "look" : id); setMeasure([]); setSelected(null); };
 
@@ -201,7 +205,8 @@ function Designer({ building, report }: { building: Building; report: Report | n
   );
   const viewButton = "rounded-lg px-2.5 py-1.5 text-sm hover:bg-slate-100 aria-pressed:bg-slate-900 aria-pressed:text-white";
   const select = "rounded-lg border border-slate-300 px-2 py-1.5";
-  const hint: TKey = tool === "panel" ? "ds_hint_panel" : tool === "measure" ? "ds_hint_measure" : tool === "tree" ? "ds_hint_ground" : "ds_hint_place";
+  const HINTS: Partial<Record<Tool, TKey>> = { panel: "ds_hint_panel", add: "ds_hint_add", area: "ds_hint_area", measure: "ds_hint_measure", tree: "ds_hint_ground" };
+  const hint = HINTS[tool] ?? "ds_hint_place";
 
   return (
     <div className="grid grid-cols-1 lg:h-[calc(100vh-57px-49px)] lg:grid-cols-[340px_1fr]">
@@ -210,12 +215,13 @@ function Designer({ building, report }: { building: Building; report: Report | n
           height={design.height_m} pitch={design.pitch_deg} portrait={grid.portrait} layout={layout}
           obstacles={design.obstacles} selected={selected} month={month} hour={hour} showShade={showShade} showSizes={showSizes} measure={measure}
           handle={scene} label={t("ds_title")}
-          mode={tool === "look" || tool === "panel" || tool === "measure" ? tool : "place"} onGround={tool === "tree"}
+          mode={tool === "look" || tool === "panel" || tool === "add" || tool === "area" || tool === "measure" ? tool : "place"} onGround={tool === "tree"}
           onSelect={setSelected}
           onPanels={removePanels}
+          onAdd={addPanels}
           onMeasure={(p) => setMeasure((m) => (m.length === 1 ? [m[0], p] : [p]))}
           onPlace={(x, y) => {
-            if (tool === "look" || tool === "panel" || tool === "measure" || !allowed(tool, [x, y])) return;
+            if (tool === "look" || tool === "panel" || tool === "add" || tool === "area" || tool === "measure" || !allowed(tool, [x, y])) return;
             addThing({ ...OBSTACLE_DEFAULTS[tool], x, y }); setTool("look");
           }}
           onMove={(i, x, y) => moveThing(i, x, y)} />
@@ -279,21 +285,35 @@ function Designer({ building, report }: { building: Building; report: Report | n
 
         <div className="space-y-2">
           <h2 className="text-sm font-semibold">{t("ds_panel_type")}</h2>
-          <label className="block text-sm">
-            <span className="flex justify-between text-slate-600"><span>{t("ds_count")}</span><span className="tabular-nums">{num(panels)}</span></span>
-            <input type="range" min={1} max={Math.max(layout.available, 1)} value={Math.min(design.target_panels ?? layout.available, Math.max(layout.available, 1))}
-              onChange={(e) => change({ target_panels: Number(e.target.value) }, "count")} className="mt-1 w-full accent-amber-500" />
-          </label>
+          {manual ? (
+            <div className="space-y-1 rounded-xl bg-blue-50 p-3 text-sm text-blue-900 ring-1 ring-blue-200">
+              <p><b>{num(panels)}</b> / {num(layout.available)} {t("roof_panels")}</p>
+              <p className="text-xs">{t("ds_manual")}</p>
+              <button className="font-semibold underline" onClick={autoPanels}>{t("ds_auto")}</button>
+            </div>
+          ) : (
+            <label className="block text-sm">
+              <span className="flex justify-between text-slate-600"><span>{t("ds_count")}</span><span className="tabular-nums">{num(panels)}</span></span>
+              <input type="range" min={1} max={Math.max(layout.available, 1)} value={Math.min(design.target_panels ?? layout.available, Math.max(layout.available, 1))}
+                onChange={(e) => change({ target_panels: Number(e.target.value) }, "count")} className="mt-1 w-full accent-amber-500" />
+            </label>
+          )}
           <label className="flex items-center justify-between gap-3 text-sm"><span className="text-slate-600">{t("ds_panel_size")}</span>
-            <select className={select} value={design.panel_watt} onChange={(e) => change({ panel_watt: Number(e.target.value), removed: [] })}>
+            <select className={select} value={design.panel_watt} onChange={(e) => change({ panel_watt: Number(e.target.value), ...regrid })}>
               {PANEL_TYPES.map((p) => <option key={p.watt} value={p.watt}>{p.watt} W · {p.long} × {p.short} m</option>)}
             </select></label>
           <label className="flex items-center justify-between gap-3 text-sm"><span className="text-slate-600">{t("ds_direction")}</span>
-            <select className={select} value={direction ?? (portrait ? "short" : "long")} onChange={(e) => change({ direction: e.target.value as Design["direction"], removed: [] })}>
+            <select className={select} value={direction ?? (portrait ? "short" : "long")} onChange={(e) => change({ direction: e.target.value as Design["direction"], ...regrid })}>
               <option value="best">{t("ds_best")}</option><option value="long">{t("ds_landscape")}</option><option value="short">{t("ds_portrait")}</option>
             </select></label>
-          <div className="grid grid-cols-2 gap-2">{toolButton("panel", t("ds_remove_panel"))}{toolButton("measure", t("ds_measure"))}</div>
-          {design.removed.length > 0 && <button className="text-sm underline" onClick={restorePanels}>{t("ds_restore")} ({num(design.removed.length)})</button>}
+          <div className="grid grid-cols-2 gap-2">
+            {toolButton("add", t("ds_add_panel"))}{toolButton("panel", t("ds_remove_panel"))}
+            {toolButton("area", t("ds_area"))}{toolButton("measure", t("ds_measure"))}
+          </div>
+          <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
+            {panels > 0 && <button className="underline" onClick={clearPanels}>{t("ds_clear")}</button>}
+            {design.removed.length > 0 && <button className="underline" onClick={restorePanels}>{t("ds_restore")} ({num(design.removed.length)})</button>}
+          </div>
         </div>
 
         <div className="space-y-2">
@@ -304,10 +324,10 @@ function Designer({ building, report }: { building: Building; report: Report | n
         <div className="space-y-2">
           <h2 className="text-sm font-semibold">{t("ds_rules")}</h2>
           <NumberField label={t("ds_building_height")} unit="m" value={design.height_m} min={2} max={60} step={0.5} onChange={(height_m) => change({ height_m }, "height")} />
-          <NumberField label={t("ds_slope")} unit="°" value={design.pitch_deg} min={0} max={15} step={1} onChange={(pitch_deg) => change({ pitch_deg, removed: [] }, "slope")} />
+          <NumberField label={t("ds_slope")} unit="°" value={design.pitch_deg} min={0} max={15} step={1} onChange={(pitch_deg) => change({ pitch_deg, ...regrid }, "slope")} />
           <NumberField label={t("ds_near_height")} unit="m" value={design.neighbour_height_m} min={2} max={100} step={0.5} onChange={(neighbour_height_m) => change({ neighbour_height_m }, "near")} />
-          <NumberField label={t("ds_setback")} unit="m" value={design.setback_m} min={0} max={10} step={0.1} onChange={(setback_m) => change({ setback_m, removed: [] }, "setback")} />
-          <NumberField label={t("ds_walkway")} unit={t("ds_rows")} value={design.walkway_every} min={0} max={50} step={1} onChange={(walkway_every) => change({ walkway_every: Math.round(walkway_every), removed: [] }, "walkway")} />
+          <NumberField label={t("ds_setback")} unit="m" value={design.setback_m} min={0} max={10} step={0.1} onChange={(setback_m) => change({ setback_m, ...regrid }, "setback")} />
+          <NumberField label={t("ds_walkway")} unit={t("ds_rows")} value={design.walkway_every} min={0} max={50} step={1} onChange={(walkway_every) => change({ walkway_every: Math.round(walkway_every), ...regrid }, "walkway")} />
         </div>
 
         {error && <ErrorBox message={error} />}

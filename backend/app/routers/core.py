@@ -1,7 +1,7 @@
 """Auth, parks, buildings and roofs."""
 import math
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
@@ -9,8 +9,9 @@ from .. import tariffs
 from ..auth import create_token, current_user, require_role, verify_password
 from ..db import get_db
 from ..models import Building, Park, RoofAssessment, User
-from ..schemas import BuildingOut, LocateIn, LoginIn, ParkOut, RoofOut, TokenOut, UserOut
+from ..schemas import BuildingOut, LocateIn, LoginIn, ParkOut, RoofOut, SearchHit, TokenOut, UserOut
 from ..services import roof as roof_service
+from ..services import search as search_service
 
 router = APIRouter()
 
@@ -154,3 +155,27 @@ def locate(body: LocateIn, db: Session = Depends(get_db)):
         raise HTTPException(404, "No building outline here yet. Pick a roof on the map instead.")
     db.refresh(b)
     return b
+
+
+@router.get("/search", response_model=list[SearchHit], tags=["buildings"])
+def search(q: str = Query(min_length=2, max_length=500), db: Session = Depends(get_db)):
+    """Find roofs by company name, place or road, coordinates, or a Google Maps link."""
+    q = q.strip()
+    parks = db.scalars(select(Park)).all()
+
+    def hit(kind: str, label: str, lat: float, lng: float, b: Building | None) -> SearchHit:
+        # A place with no roof is still shown if it is inside one of our parks.
+        park = next((p for p in parks if p.id == b.park_id), None) if b else             next((p for p in parks if p.bbox[0] <= lat <= p.bbox[2] and p.bbox[1] <= lng <= p.bbox[3]), None)
+        return SearchHit(kind=kind, label=label, lat=lat, lng=lng, building_id=b.id if b else None,
+                         building_name=b.name if b else None, park_slug=park.slug if park else None)
+
+    text = search_service.expand(q) if search_service.is_short_link(q) else q
+    point = search_service.point_in(text)
+    if point:
+        return [hit("point", f"{point[0]:.5f}, {point[1]:.5f}", *point, search_service.building_at(db, *point))]
+    if text.startswith(("http://", "https://")):
+        return []  # a link without a place in it
+    out = [hit("roof", b.name or "", b.lat, b.lng, b) for b in search_service.named(db, q)]
+    for label, lat, lng in search_service.places(q):
+        out.append(hit("place", label, lat, lng, search_service.building_at(db, lat, lng)))
+    return out

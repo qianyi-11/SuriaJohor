@@ -151,3 +151,43 @@ def test_homes_and_tanks_are_left_out_of_the_totals_but_stay_in_the_3d_view(clie
     marks = {f["id"]: f["properties"]["hidden"] for f in client.get("/parks/p/buildings.geojson").json()["features"]}
     assert marks == {2: False, 3: True, 4: True}
     assert client.post("/buildings/locate", json={"lat": 1.46, "lng": 103.98}).json()["id"] == 2
+
+
+def test_hand_placed_panels_are_saved_with_the_design(client):
+    first = client.post("/reports", json={"building_id": 1, "monthly_kwh": 100000, "tariff_code": "MV_GENERAL",
+                                          "max_demand_kw": 300}).json()
+    layout = {"panels": 3, "placed": ["0:1", "0:2", "4:7"]}
+    r = client.post(f"/reports/{first['public_id']}/redesign", json=layout).json()
+    assert r["inputs"]["layout"]["placed"] == layout["placed"]
+    assert r["results"]["panels"] == 3
+    assert client.post(f"/reports/{first['public_id']}/redesign", json={"panels": 1, "placed": ["x" * 40]}).status_code == 422
+
+
+def test_search_finds_roofs_by_name_place_coordinates_and_google_link(client, monkeypatch):
+    from app.services import search
+    with next(app.dependency_overrides[get_db]()) as db:
+        db.add(Park(id=1, slug="p", name="P", district="Kulai", lat=1.46, lng=103.98, bbox=[1.4, 103.9, 1.5, 104.0]))
+        db.add(Building(id=2, park_id=1, source="osm", source_ref="osm:way/9", name="Acme Plastics Sdn Bhd",
+                        lat=1.46, lng=103.98, footprint=ring(4), footprint_m2=1000))
+        db.commit()
+    monkeypatch.setattr(search, "places", lambda q: [("Jalan Acme, Pasir Gudang", 1.46, 103.98), ("Far away", 1.9, 103.3)])
+    monkeypatch.setattr(search, "expand", lambda url: "https://www.google.com/maps/place/Acme/@1.5,103.9,17z/data=!3d1.46!4d103.98")
+
+    def find(q):
+        return [(h["kind"], h["building_id"], h["park_slug"]) for h in client.get("/search", params={"q": q}).json()]
+    assert find("acme") == [("roof", 2, "p"), ("place", 2, "p"), ("place", None, None)]
+    assert find("1.46, 103.98") == [("point", 2, "p")]
+    assert find("https://www.google.com/maps/place/Acme/@1.5,103.9,17z/data=!4m6!3d1.46!4d103.98") == [("point", 2, "p")]
+    assert find("https://maps.app.goo.gl/abc123") == [("point", 2, "p")]
+    assert find("https://example.com/no-place") == []
+    assert find("100%") == [("place", 2, "p"), ("place", None, None)]  # % is a letter here, not a wildcard
+
+
+def test_google_maps_links_and_coordinates_are_read():
+    from app.services.search import is_short_link, point_in
+    assert point_in("1.60291, 103.67523") == (1.60291, 103.67523)
+    assert point_in("https://www.google.com/maps/@1.6,103.6,17z") == (1.6, 103.6)
+    # The place pin wins over the map centre, and the last pin is the place.
+    assert point_in("https://www.google.com/maps/place/X/@1.5,103.5,17z/data=!3d1.1!4d1.1!3d1.6029!4d103.6752") == (1.6029, 103.6752)
+    assert point_in("3.139, 101.686") is None  # Kuala Lumpur is outside Johor
+    assert is_short_link("https://maps.app.goo.gl/x") and not is_short_link("https://evil.example/maps.app.goo.gl")

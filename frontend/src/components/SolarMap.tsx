@@ -24,9 +24,11 @@ interface Props {
   park: Park;
   selectedId: number | null;
   onSelect: (buildingId: number) => void;
+  /** Move the map here, for example to a search result. A new object moves it again. */
+  focus?: { lat: number; lng: number } | null;
 }
 
-export default function SolarMap({ park, selectedId, onSelect }: Props) {
+export default function SolarMap({ park, selectedId, onSelect, focus }: Props) {
   const el = useRef<HTMLDivElement>(null);
   const map = useRef<MLMap | null>(null);
   const onSelectRef = useRef(onSelect);
@@ -74,6 +76,15 @@ export default function SolarMap({ park, selectedId, onSelect }: Props) {
     m.on("mouseleave", "roofs-fill", () => { m.getCanvas().style.cursor = ""; });
     return () => { m.remove(); map.current = null; };
   }, [park]);
+
+  // Fly to a search result, once the map is ready.
+  useEffect(() => {
+    const m = map.current;
+    if (!m || !focus) return;
+    const fly = () => m.flyTo({ center: [focus.lng, focus.lat], zoom: Math.max(m.getZoom(), 17), duration: 900 });
+    if (m.loaded()) fly(); else m.once("load", fly);
+    return () => { m.off("load", fly); };
+  }, [focus]);
 
   // Highlight the selected roof.
   const prevSelected = useRef<number | null>(null);

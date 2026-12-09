@@ -17,7 +17,9 @@ export interface LayoutSettings {
   walkway_every: number;
   obstacles: Obstacle[];
   removed: string[];
-  /** Stop at this many panels, keeping the sunniest; null = fill the roof. */
+  /** Panels placed by hand, by their place in the grid ("row:col"). null or missing = fill the roof. */
+  placed?: string[] | null;
+  /** Stop at this many panels, keeping the sunniest; null = fill the roof (or keep every placed panel). */
   target_panels: number | null;
   panel_watt?: number;
   portrait?: boolean;
@@ -29,7 +31,8 @@ export interface LayoutSettings {
   height_m?: number;
   neighbour_height_m?: number;
 }
-export interface Layout { angle: number; panels: Panel[]; available: number; shadeLoss: number; size: { u: number; v: number }; watt: number }
+/** `free` are the places in the grid where a panel could go but there is none. */
+export interface Layout { angle: number; panels: Panel[]; free: Panel[]; available: number; shadeLoss: number; size: { u: number; v: number }; watt: number }
 
 /** Typical sizes for each rating, in metres. The installer confirms the exact model. */
 export const PANEL_TYPES = [
@@ -326,16 +329,20 @@ export function layoutRoof(poly: Pt[], latDeg: number, s: LayoutSettings, neighb
     }
   });
 
-  let panels = found.filter((p) => !removed.has(p.id));
+  const placed = s.placed ? new Set(s.placed) : null;
+  let panels = found.filter((p) => (placed ? placed.has(p.id) : !removed.has(p.id)));
   if (s.target_panels != null && s.target_panels < panels.length) {
     // Sunniest first (in 2% steps), then row by row so the array stays in one block.
     panels = [...panels]
       .sort((a, b) => Math.round(a.shade * 50) - Math.round(b.shade * 50) || a.row - b.row || a.col - b.col)
       .slice(0, s.target_panels);
   }
+  const used = new Set(panels.map((p) => p.id));
+  const plain = ({ id, x, y, shade }: Panel) => ({ id, x, y, shade });
   return {
     angle, available: found.length, size, watt: type.watt,
-    panels: panels.map(({ id, x, y, shade }) => ({ id, x, y, shade })),
+    panels: panels.map(plain),
+    free: found.filter((p) => !used.has(p.id)).map(plain),
     shadeLoss: panels.length ? panels.reduce((t, p) => t + p.shade, 0) / panels.length : 0,
   };
 }

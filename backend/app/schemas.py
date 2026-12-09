@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -72,6 +72,18 @@ class LocateIn(BaseModel):
     lng: float = Field(ge=102.4, le=104.6, description="Longitude within Johor")
 
 
+class SearchHit(BaseModel):
+    """One answer to a map search. kind: roof (a name we know), place (from OpenStreetMap) or point (coordinates or a link)."""
+
+    kind: Literal["roof", "place", "point"]
+    label: str
+    lat: float
+    lng: float
+    building_id: int | None = None
+    building_name: str | None = None
+    park_slug: str | None = None
+
+
 class BillIn(BaseModel):
     tariff_code: TariffCode
     monthly_kwh: float = Field(gt=0, le=10_000_000)
@@ -128,6 +140,8 @@ class LayoutIn(BaseModel):
     target_panels: int | None = Field(default=None, ge=1, le=60_000)
     obstacles: list[ObstacleIn] = Field(default_factory=list, max_length=60)
     removed: list[str] = Field(default_factory=list, max_length=5000)
+    # Panels placed by hand, as "row:col" in the grid. None = the roof is filled automatically.
+    placed: list[Annotated[str, Field(max_length=16)]] | None = Field(default=None, max_length=60_000)
     panel_watt: Literal[550, 610, 650] = 550
     portrait: bool = False
     pitch_deg: float = Field(default=0, ge=0, le=15)

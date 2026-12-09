@@ -37,9 +37,16 @@ export interface SiteAnswers {
   multi_tenant: boolean | null; own_generator: boolean | null; existing_scheme: boolean | null;
   cash_budget_rm: number | null; goal: Goal;
 }
+/** A map search answer: a roof we know by name, a place from OpenStreetMap, or a point from coordinates or a link. */
+export interface SearchHit {
+  kind: "roof" | "place" | "point"; label: string; lat: number; lng: number;
+  building_id: number | null; building_name: string | null; park_slug: string | null;
+}
 export interface LayoutInput {
   panels: number; shade_loss: number; height_m: number; setback_m: number; walkway_every: number;
   target_panels: number | null; obstacles: Obstacle[]; removed: string[];
+  /** Panels placed by hand, by their place in the grid. null or missing: fill the roof automatically. */
+  placed?: string[] | null;
   /** Missing in designs saved before these tools existed. */
   panel_watt?: number; portrait?: boolean; pitch_deg?: number; neighbour_height_m?: number;
   /** null: keep the saved grid as it is. */
@@ -148,6 +155,7 @@ export const api = {
   parkSummary: (slug: string) => request<ParkSummary>(`/parks/${slug}/summary`),
   parkGeojsonUrl: (slug: string) => `${API_URL}/parks/${slug}/buildings.geojson`,
   building: (id: number) => request<Building>(`/buildings/${id}`),
+  search: (q: string) => request<SearchHit[]>(`/search?q=${encodeURIComponent(q)}`),
   locate: (lat: number, lng: number) => request<Building>("/buildings/locate", { method: "POST", body: JSON.stringify({ lat, lng }) }),
   readBill: (file: File) => {
     const fd = new FormData();

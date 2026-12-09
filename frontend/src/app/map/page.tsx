@@ -1,11 +1,12 @@
 "use client";
 import dynamic from "next/dynamic";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
 
 import { SCORE_COLORS } from "@/components/SolarMap";
 import { MapsLink } from "@/components/MapsLink";
 import { Badge, Card, ErrorBox, LinkButton, Spinner, Stat } from "@/components/ui";
-import { api, type Building, type Park, type ParkSummary } from "@/lib/api";
+import type { TKey } from "@/lib/i18n";
+import { api, type Building, type Park, type ParkSummary, type SearchHit } from "@/lib/api";
 import { num, rm } from "@/lib/format";
 import { useI18n } from "@/lib/i18n";
 
@@ -19,6 +20,7 @@ export default function MapPage() {
   const [selected, setSelected] = useState<number | null>(null);
   const [building, setBuilding] = useState<Building | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [focus, setFocus] = useState<{ lat: number; lng: number } | null>(null);
 
   useEffect(() => {
     api.parks().then((p) => {
@@ -42,6 +44,15 @@ export default function MapPage() {
     setPark(parks.find((p) => p.slug === slug) ?? null);
   };
   const chooseRoof = useCallback((id: number) => { setBuilding(null); setSelected(id); }, []);
+  /** Show a search result: switch to its park if needed, move the map there and open its roof. */
+  const show = (hit: SearchHit) => {
+    const to = parks.find((p) => p.slug === hit.park_slug);
+    if (!to) return;
+    if (to.slug !== park?.slug) { setSummary(null); setPark(to); }
+    setBuilding(null);
+    setSelected(hit.building_id);
+    setFocus({ lat: hit.lat, lng: hit.lng });
+  };
 
   const roof = building?.roof;
   return (
@@ -59,6 +70,8 @@ export default function MapPage() {
         >
           {parks.map((p) => <option key={p.slug} value={p.slug}>{p.name} ({p.district})</option>)}
         </select>
+
+        <RoofSearch onPick={show} />
 
         {summary ? (
           <Card className="grid grid-cols-2 gap-4">
@@ -105,8 +118,64 @@ export default function MapPage() {
         )}
       </aside>
       <section className="relative min-h-[400px]">
-        {park && <SolarMap park={park} selectedId={selected} onSelect={chooseRoof} />}
+        {park && <SolarMap park={park} selectedId={selected} onSelect={chooseRoof} focus={focus} />}
       </section>
+    </div>
+  );
+}
+
+const KIND: Record<SearchHit["kind"], TKey> = { roof: "search_kind_roof", place: "search_kind_place", point: "search_kind_point" };
+
+/** Search by company name, road or place, coordinates, or a link copied from Google Maps. */
+function RoofSearch({ onPick }: { onPick: (hit: SearchHit) => void }) {
+  const { t } = useI18n();
+  const [q, setQ] = useState("");
+  const [hits, setHits] = useState<SearchHit[] | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function run(e: FormEvent) {
+    e.preventDefault();
+    const text = q.trim();
+    if (text.length < 2 || busy) return;
+    setBusy(true); setError(null);
+    try {
+      const found = await api.search(text);
+      setHits(found);
+      // A link or coordinates give one exact place: go straight there.
+      if (found.length === 1 && found[0].kind === "point" && found[0].building_id != null) onPick(found[0]);
+    } catch (err) { setError((err as Error).message); setHits(null); }
+    finally { setBusy(false); }
+  }
+
+  return (
+    <div className="space-y-2">
+      <form onSubmit={run} className="flex gap-2" role="search">
+        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t("search_ph")} aria-label={t("search_ph")}
+          className="min-w-0 flex-1 rounded-xl border border-slate-300 px-3 py-2 text-sm" />
+        <button type="submit" disabled={busy || q.trim().length < 2}
+          className="rounded-xl bg-slate-900 px-3 py-2 text-sm font-medium text-white disabled:opacity-50">{busy ? "…" : t("search_go")}</button>
+      </form>
+      <p className="text-xs text-slate-500">{t("search_help")}</p>
+      {error && <ErrorBox message={error} />}
+      {hits && (hits.length === 0 ? <p className="text-sm text-slate-600">{t("search_none")}</p> : (
+        <ul className="max-h-64 divide-y divide-slate-100 overflow-y-auto rounded-xl ring-1 ring-slate-200">
+          {hits.map((h, i) => {
+            const usable = h.park_slug != null;
+            const note = !usable ? t("search_outside") : h.building_id == null ? t("search_no_roof") : h.kind === "roof" ? null : h.building_name ?? t("roof_unnamed");
+            return (
+              <li key={`${h.kind}-${i}`}>
+                <button type="button" disabled={!usable} onClick={() => onPick(h)}
+                  className="w-full px-3 py-2 text-left text-sm hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60">
+                  <span className="mr-2 rounded bg-slate-100 px-1.5 py-0.5 text-[11px] uppercase text-slate-600">{t(KIND[h.kind])}</span>
+                  <span className="font-medium">{h.label}</span>
+                  {note && <span className="mt-0.5 block text-xs text-slate-500">{note}</span>}
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      ))}
     </div>
   );
 }

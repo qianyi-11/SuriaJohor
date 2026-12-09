@@ -154,3 +154,19 @@ test("the map pin is always on the roof, even for a U shape", () => {
   assert.deepEqual(pointOnRoof([5, 10], u), [5, 10]);
   assert.deepEqual(pointOnRoof([1, 2], []), [1, 2]);
 });
+
+test("hand-placed panels are exactly the ones kept, and every other spot is free", () => {
+  const all = layoutRoof(box, LAT, base);
+  assert.equal(all.free.length, 0);
+  const pick = all.panels.filter((_, i) => i % 3 === 0).map((p) => p.id);
+  const mine = layoutRoof(box, LAT, { ...base, placed: pick });
+  assert.deepEqual(mine.panels.map((p) => p.id).sort(), [...pick].sort());
+  assert.equal(mine.panels.length + mine.free.length, all.available);
+  // An empty roof shows every spot, and ids that no longer fit (for example under a new obstacle) are dropped.
+  assert.equal(layoutRoof(box, LAT, { ...base, placed: [] }).free.length, all.available);
+  const obstacles = [{ kind: "block", x: 0, y: 0, w: 6, d: 5, h: 0 }];
+  const blocked = layoutRoof(box, LAT, { ...base, obstacles, placed: all.panels.map((p) => p.id) });
+  assert.equal(blocked.panels.length, layoutRoof(box, LAT, { ...base, obstacles }).panels.length);
+  // A panel limit still keeps the sunniest of the placed panels.
+  assert.equal(layoutRoof(box, LAT, { ...base, placed: pick, target_panels: 5 }).panels.length, 5);
+});

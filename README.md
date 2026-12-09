@@ -16,8 +16,12 @@ SuriaJohor answers the three blockers in the brief:
 The **3D roof designer** draws any of the 424 real roofs from its outline, fills it with panels, keeps clear of
 tanks and skylights, models the shade, and holds the system to the official Solar ATAP limit. It tries both panel
 directions and many grid starts and keeps the one that fits the most panels. Owners can pick the
-panel type and direction, set the roof slope, add trees and keep-out areas, brush panels away, measure, play the sun
-through the day and save a picture. Roads and land use around the roof are real OpenStreetMap data; walls, doors and
+panel type and direction, set the roof slope, add trees and keep-out areas, measure, play the sun through the day and
+save a picture. They can also place the panels themselves: clear the roof, paint panels on or off with a brush, or drag
+a box to fill an area, and the savings are worked out from exactly those panels.
+
+The **map search** finds a roof by company name, road or place (free OpenStreetMap search), coordinates, or a link
+copied from Google Maps, and switches to the right industrial park. Roads and land use around the roof are real OpenStreetMap data; walls, doors and
 colours are only for looks.
 
 ## What's inside

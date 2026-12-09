@@ -4,7 +4,7 @@ import { useEffect, useImperativeHandle, useRef, type Ref } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 
-import { DEFAULT_NEIGHBOUR_HEIGHT, panelType, roofRise, sunAt, wallAngle, type Layout, type Obstacle, type Pt } from "@/lib/roof";
+import { DEFAULT_NEIGHBOUR_HEIGHT, inside, panelType, roofRise, rotate, sunAt, wallAngle, type Layout, type Obstacle, type Pt } from "@/lib/roof";
 import { GROUND_COLOR, GROUND_M, makeBuilding, makeGround, makeLabel, makeSky, makeTextures, makeThing } from "@/lib/scenery";
 
 export type ViewName = "3d" | "top" | "front";
@@ -27,12 +27,14 @@ export interface SceneProps {
   hour: number;
   showShade?: boolean;
   showSizes?: boolean;
-  mode?: "look" | "panel" | "place" | "measure";
+  /** panel: brush panels away. add: brush panels onto empty spots. area: drag a box to fill it. */
+  mode?: "look" | "panel" | "add" | "area" | "place" | "measure";
   /** Place on the ground instead of the roof (trees). */
   onGround?: boolean;
   measure?: Pt[];
   handle?: Ref<SceneHandle>;
   onPanels?: (ids: string[]) => void;
+  onAdd?: (ids: string[]) => void;
   onPlace?: (x: number, y: number) => void;
   onMeasure?: (p: Pt) => void;
   onSelect?: (index: number | null) => void;
@@ -62,6 +64,9 @@ class World {
   panels = new THREE.Group();
   things = new THREE.Group();
   marks = new THREE.Group();
+  /** Empty spots where a panel can be added, and the box being dragged. */
+  spots = new THREE.Group();
+  box = new THREE.Group();
   sun = new THREE.DirectionalLight("#fff3dc", 3);
   fill = new THREE.HemisphereLight("#dcebf7", "#8f987c", 1);
   textures = makeTextures();
@@ -71,6 +76,7 @@ class World {
   env: THREE.WebGLRenderTarget | null = null;
   private envTimer = 0;
   ids: string[] = [];
+  spotIds: string[] = [];
   radius = 50;
   height = 9;
   /** Outline the camera was last aimed at. Kept here so a new view always aims itself. */
@@ -98,7 +104,7 @@ class World {
     this.ground = new THREE.Mesh(new THREE.PlaneGeometry(GROUND_M, GROUND_M * (110_574 / 111_320)), new THREE.MeshStandardMaterial({ color: GROUND_COLOR, roughness: 1 }));
     this.ground.rotation.x = -Math.PI / 2;
     this.ground.receiveShadow = true;
-    this.scene.add(far, this.ground, this.site, this.panels, this.things, this.marks, this.fill, this.sun, this.sun.target);
+    this.scene.add(far, this.ground, this.site, this.panels, this.things, this.marks, this.spots, this.box, this.fill, this.sun, this.sun.target);
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.maxPolarAngle = Math.PI / 2.08;
     this.controls.addEventListener("change", this.draw);
@@ -157,7 +163,7 @@ class World {
     clearTimeout(this.envTimer);
     cancelAnimationFrame(this.frame);
     this.controls.dispose();
-    for (const g of [this.site, this.panels, this.things, this.marks]) clear(g);
+    for (const g of [this.site, this.panels, this.things, this.marks, this.spots, this.box]) clear(g);
     for (const t of Object.values(this.textures)) t.dispose();
     this.ground.material.map?.dispose();
     this.sky?.dispose();
@@ -169,6 +175,15 @@ class World {
 }
 
 const HIT = new THREE.Color("#ff8a00");
+const SPOT = new THREE.Color("#7fb2f0");
+const ADD = new THREE.Color("#1d4ed8");
+
+/** The ids of the empty spots inside a box drawn from a to b, both in the site frame. */
+function spotsInBox(spots: Layout["free"], angle: number, a: Pt, b: Pt): string[] {
+  const [ua, va] = rotate(a, -angle), [ub, vb] = rotate(b, -angle);
+  const [u0, u1] = [Math.min(ua, ub), Math.max(ua, ub)], [v0, v1] = [Math.min(va, vb), Math.max(va, vb)];
+  return spots.filter((p) => { const [u, v] = rotate([p.x, p.y], -angle); return u >= u0 && u <= u1 && v >= v0 && v <= v1; }).map((p) => p.id);
+}
 
 export default function RoofScene(props: SceneProps) {
   const { outline, origin, neighbours, neighbourHeight = DEFAULT_NEIGHBOUR_HEIGHT, lat, height, pitch = 0, portrait = false, layout, obstacles, selected,
@@ -191,7 +206,7 @@ export default function RoofScene(props: SceneProps) {
     ro.observe(el);
     const ray = new THREE.Raycaster();
     const canvas = w.renderer.domElement;
-    let down: { x: number; y: number; thing: number | null; brush: Set<string> | null } | null = null;
+    let down: { x: number; y: number; thing: number | null; brush: Set<string> | null; painting?: boolean; box: [Pt, Pt] | null } | null = null;
     const aim = (e: { clientX: number; clientY: number }) => {
       const r = canvas.getBoundingClientRect();
       ray.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), w.camera);
@@ -214,12 +229,31 @@ export default function RoofScene(props: SceneProps) {
       return o ? (o.userData.index as number) : null;
     };
     const brush = () => {
-      const hit = ray.intersectObjects(w.panels.children, false)[0];
+      const adding = latest.current.mode === "add";
+      const hit = ray.intersectObjects((adding ? w.spots : w.panels).children, false)[0];
       if (hit?.instanceId == null || !down?.brush) return;
       const mesh = hit.object as THREE.InstancedMesh;
-      down.brush.add(w.ids[hit.instanceId]);
-      mesh.setColorAt(hit.instanceId, HIT);
+      down.brush.add((adding ? w.spotIds : w.ids)[hit.instanceId]);
+      mesh.setColorAt(hit.instanceId, adding ? ADD : HIT);
       mesh.instanceColor!.needsUpdate = true;
+      w.draw();
+    };
+    /** Draw the box being dragged, just above the roof. */
+    const drawBox = ([a, b]: [Pt, Pt]) => {
+      clear(w.box);
+      const { outline: o, height: h, pitch: s = 0 } = latest.current;
+      const angle = wallAngle(o), rise = roofRise(o, angle, s);
+      const [ua, va] = rotate(a, -angle), [ub, vb] = rotate(b, -angle);
+      const corners = ([[ua, va], [ub, va], [ub, vb], [ua, vb]] as Pt[]).map((c) => {
+        const p = rotate(c, angle);
+        return new THREE.Vector3(p[0], h + rise(p).rise + 0.25, -p[1]);
+      });
+      const fill = new THREE.BufferGeometry().setFromPoints([corners[0], corners[1], corners[2], corners[0], corners[2], corners[3]]);
+      const look = { depthTest: false, transparent: true };
+      const area = new THREE.Mesh(fill, new THREE.MeshBasicMaterial({ color: "#2563eb", opacity: 0.18, side: THREE.DoubleSide, ...look }));
+      const edge = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(corners), new THREE.LineBasicMaterial({ color: "#1d4ed8", ...look }));
+      area.renderOrder = edge.renderOrder = 9;
+      w.box.add(area, edge);
       w.draw();
     };
     const press = (e: PointerEvent) => {
@@ -227,13 +261,26 @@ export default function RoofScene(props: SceneProps) {
       aim(e);
       const p = latest.current;
       const thing = p.onMove && (p.mode ?? "look") === "look" ? thingAt() : null;
-      down = { x: e.clientX, y: e.clientY, thing, brush: p.mode === "panel" ? new Set() : null };
+      const start = p.mode === "area" ? roofPoint() : null;
+      down = { x: e.clientX, y: e.clientY, thing, brush: p.mode === "panel" || p.mode === "add" ? new Set() : null, box: start ? [start, start] : null };
       if (thing != null) { w.controls.enabled = false; p.onSelect?.(thing); }
-      if (down.brush) { brush(); if (down.brush.size) w.controls.enabled = false; }
+      if (down.brush) {
+        brush();
+        // A drag that starts on the roof paints, even from a gap between panels. Off the roof, it turns the view.
+        const at = roofPoint();
+        if (down.brush.size || (at && inside(at, p.outline))) { w.controls.enabled = false; down.painting = true; }
+      }
+      if (down.box) w.controls.enabled = false;
     };
     const move = (e: PointerEvent) => {
       if (!down) return;
-      if (down.brush?.size) {
+      if (down.box) {
+        aim(e);
+        const to = roofPoint();
+        if (to) { down.box[1] = to; drawBox(down.box); }
+        return;
+      }
+      if (down.painting) {
         // A fast drag reports few positions, so check the points in between too.
         const { x, y } = down, n = Math.min(200, Math.ceil(Math.hypot(e.clientX - x, e.clientY - y) / 4));
         for (let i = 1; i <= n; i++) { aim({ clientX: x + ((e.clientX - x) * i) / n, clientY: y + ((e.clientY - y) * i) / n }); brush(); }
@@ -252,7 +299,13 @@ export default function RoofScene(props: SceneProps) {
       down = null;
       if (!start) return;
       const p = latest.current;
-      if (start.brush) { if (start.brush.size) p.onPanels?.([...start.brush]); return; }
+      if (start.box) {
+        clear(w.box); w.draw();
+        const ids = spotsInBox(p.layout.free, p.layout.angle, start.box[0], start.box[1]);
+        if (ids.length) p.onAdd?.(ids);
+        return;
+      }
+      if (start.brush) { if (start.brush.size) (p.mode === "add" ? p.onAdd : p.onPanels)?.([...start.brush]); return; }
       if (start.thing != null) {
         const to = w.things.children.find((c) => c.userData.index === start.thing)?.userData.moved as Pt | undefined;
         if (to) p.onMove?.(start.thing, to[0], to[1]);
@@ -346,6 +399,36 @@ export default function RoofScene(props: SceneProps) {
     }
     w.draw();
   }, [layout, outline, height, pitch, portrait, showShade]);
+
+  // Empty spots, shown only while adding panels.
+  const adding = mode === "add" || mode === "area";
+  useEffect(() => {
+    const w = world.current;
+    if (!w) return;
+    clear(w.spots);
+    w.spotIds = adding ? layout.free.map((p) => p.id) : [];
+    if (adding && layout.free.length) {
+      const type = panelType(layout.watt);
+      const m = new THREE.InstancedMesh(new THREE.BoxGeometry(type.long * 0.96, 0.02, type.short * 0.94),
+        new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.6, depthWrite: false, toneMapped: false }), layout.free.length);
+      const t = new THREE.Object3D();
+      const tilt = new THREE.Quaternion(), turn = new THREE.Quaternion(), flat = new THREE.Quaternion();
+      turn.setFromAxisAngle(new THREE.Vector3(0, 1, 0), layout.angle);
+      flat.setFromAxisAngle(new THREE.Vector3(0, 1, 0), portrait ? Math.PI / 2 : 0);
+      const rise = roofRise(outline, layout.angle, pitch);
+      layout.free.forEach((p, i) => {
+        const r = rise([p.x, p.y]);
+        t.position.set(p.x, height + r.rise + 0.1, -p.y);
+        tilt.setFromAxisAngle(new THREE.Vector3(1, 0, 0), (-r.side * pitch * Math.PI) / 180);
+        t.quaternion.copy(turn).multiply(tilt).multiply(flat);
+        t.updateMatrix();
+        m.setMatrixAt(i, t.matrix);
+        m.setColorAt(i, SPOT);
+      });
+      w.spots.add(m);
+    }
+    w.draw();
+  }, [adding, layout, outline, height, pitch, portrait]);
 
   // Things on and around the roof.
   useEffect(() => {
