@@ -208,6 +208,16 @@ class QuoteIn(BaseModel):
     message: str | None = Field(default=None, max_length=2000)
 
 
+ProjectStage = Literal["requested", "site_survey", "proposal", "signed", "atap_submitted", "atap_approved",
+                       "installing", "switched_on", "closed"]
+
+
+class QuoteUpdateOut(Orm):
+    stage: str
+    note: str | None
+    created_at: datetime
+
+
 class QuoteOut(Orm):
     id: int
     installer_id: int
@@ -218,6 +228,7 @@ class QuoteOut(Orm):
     status: str
     quoted_kwp: float | None
     created_at: datetime
+    updates: list[QuoteUpdateOut]
 
 
 class LeadOut(QuoteOut):
@@ -228,6 +239,17 @@ class LeadOut(QuoteOut):
     park_name: str | None
 
 
+class ProjectOut(BaseModel):
+    """What the SME sees on their report: no contact details, only the installer and the steps."""
+
+    id: int
+    installer_name: str
+    status: str
+    created_at: datetime
+    updates: list[QuoteUpdateOut]
+
+
 class QuoteStatusIn(BaseModel):
-    status: Literal["new", "contacted", "quoted", "won", "lost"]
+    status: ProjectStage
+    note: str | None = Field(default=None, max_length=300)
     quoted_kwp: float | None = Field(default=None, gt=0)

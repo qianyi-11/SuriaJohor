@@ -10,10 +10,11 @@ from .. import tariffs
 from ..auth import bill_token_matches, create_bill_token, current_user_optional, require_role
 from ..config import get_settings
 from ..db import get_db
-from ..models import ApiUsage, Bill, Building, Installer, Park, QuoteRequest, Report, RoofAssessment, User
-from ..schemas import (BillIn, BillOut, InstallerOut, LayoutIn, LeadOut, MatchOut, QuoteIn, QuoteOut,
-                       QuoteStatusIn, ReportIn, ReportOut)
-from ..services import pathways, policy
+from ..models import (CLOSED, PROJECT_STEPS, ApiUsage, Bill, Building, Installer, Park, QuoteRequest, Report,
+                      RoofAssessment, User)
+from ..schemas import (BillIn, BillOut, InstallerOut, LayoutIn, LeadOut, MatchOut, ProjectOut, QuoteIn, QuoteOut,
+                       QuoteStatusIn, QuoteUpdateOut, ReportIn, ReportOut)
+from ..services import pathways, policy, projects
 from ..services import roof as roof_service
 from ..services import savings
 from ..services.bill_reader import SUPPORTED_MEDIA, BillReadError, read_bill
@@ -217,17 +218,29 @@ def request_quote(body: QuoteIn, db: Session = Depends(get_db)):
         raise HTTPException(404, "Installer not found")
     q = QuoteRequest(report_id=r.id, installer_id=body.installer_id, contact_name=body.contact_name,
                      contact_phone=body.contact_phone, company=body.company, message=body.message)
+    projects.move(q, "requested")
     db.add(q)
     db.commit()
     db.refresh(q)
     return q
 
 
+@router.get("/reports/{public_id}/projects", response_model=list[ProjectOut], tags=["quotes"])
+def report_projects(public_id: str, db: Session = Depends(get_db)):
+    """Track my project: where each quote request on this report has got to, as the installer updates it."""
+    r = _report(db, public_id)
+    rows = db.scalars(select(QuoteRequest).where(QuoteRequest.report_id == r.id).order_by(QuoteRequest.id)
+                      .options(selectinload(QuoteRequest.installer), selectinload(QuoteRequest.updates))).all()
+    return [ProjectOut(id=q.id, installer_name=q.installer.name, status=q.status, created_at=q.created_at,
+                       updates=[QuoteUpdateOut.model_validate(u) for u in q.updates]) for q in rows]
+
+
 @router.get("/installer/leads", response_model=list[LeadOut], tags=["quotes"])
 def my_leads(db: Session = Depends(get_db), user: User = Depends(require_role("installer"))):
     rows = db.scalars(select(QuoteRequest).where(QuoteRequest.installer_id == user.installer_id)
                       .order_by(QuoteRequest.created_at.desc())
-                      .options(selectinload(QuoteRequest.report).selectinload(Report.building))).all()
+                      .options(selectinload(QuoteRequest.report).selectinload(Report.building),
+                               selectinload(QuoteRequest.updates))).all()
     leads = []
     for q in rows:
         b = q.report.building
@@ -245,7 +258,7 @@ def update_quote(quote_id: int, body: QuoteStatusIn, db: Session = Depends(get_d
     q = db.get(QuoteRequest, quote_id)
     if q is None or q.installer_id != user.installer_id:
         raise HTTPException(404, "Lead not found")
-    q.status = body.status
+    projects.move(q, body.status, body.note)
     if body.quoted_kwp:
         q.quoted_kwp = body.quoted_kwp
     db.commit()
@@ -261,10 +274,11 @@ def dashboard(db: Session = Depends(get_db)):
     roofs = db.scalar(select(func.count(RoofAssessment.id)).where(RoofAssessment.building_id.notin_(hidden))) or 0
     reports = db.scalar(select(func.count(Report.id))) or 0
     quotes = db.scalar(select(func.count(QuoteRequest.id))) or 0
-    quoted = db.scalar(select(func.count(QuoteRequest.id)).where(QuoteRequest.status.in_(["quoted", "won"]))) or 0
-    won_q = db.execute(select(func.count(QuoteRequest.id), func.coalesce(func.sum(Report.recommended_kwp), 0))
-                       .join(Report, Report.id == QuoteRequest.report_id)
-                       .where(QuoteRequest.status == "won")).one()
+    at_step = dict(db.execute(select(QuoteRequest.status, func.count(QuoteRequest.id))
+                              .group_by(QuoteRequest.status)).all())
+    signed = db.execute(select(func.count(QuoteRequest.id), func.coalesce(func.sum(Report.recommended_kwp), 0))
+                        .join(Report, Report.id == QuoteRequest.report_id)
+                        .where(QuoteRequest.status.in_(projects.SIGNED_OR_LATER))).one()
     pipeline_kwp = db.scalar(select(func.coalesce(func.sum(Report.recommended_kwp), 0))
                              .join(QuoteRequest, QuoteRequest.report_id == Report.id)) or 0
     parks = []
@@ -290,11 +304,14 @@ def dashboard(db: Session = Depends(get_db)):
             {"key": "roofs", "count": roofs},
             {"key": "reports", "count": reports},
             {"key": "quote_requests", "count": quotes},
-            {"key": "quotes_sent", "count": quoted},
-            {"key": "won", "count": won_q[0]},
+            {"key": "signed", "count": signed[0]},
+            {"key": "switched_on", "count": at_step.get("switched_on", 0)},
         ],
+        # Where projects are now: shows where they get stuck, e.g. waiting for ATAP approval.
+        "projects_at": [{"key": k, "count": at_step.get(k, 0)} for k in PROJECT_STEPS],
+        "projects_closed": at_step.get(CLOSED, 0),
         "pipeline_mwp": round(pipeline_kwp / 1000, 3),
-        "won_mwp": round(won_q[1] / 1000, 3),
+        "signed_mwp": round(signed[1] / 1000, 3),
         "parks": parks,
         "tariff_mix": tariff_mix,
         "api_usage": usage,

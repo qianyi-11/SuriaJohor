@@ -3,15 +3,17 @@ import math
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, select
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
+from app.auth import create_token
 from app.config import get_settings
 from app.db import Base, get_db
 from app.main import app
-from app.models import Building, Park, RoofAssessment
+from app.models import Building, Installer, Park, QuoteRequest, Report, RoofAssessment, User
 from app.routers import solar
+from app.services.projects import upgrade_old_statuses
 from app.services.roof import home_refs, looks_like_tank
 
 SENAI = [117.5, 119.5, 125.6, 110.8, 104.0, 94.1, 102.5, 110.9, 113.7, 116.5, 99.0, 102.0]
@@ -212,3 +214,56 @@ def test_neighbours_rank_the_roof_and_count_roofs_within_1_km(client):
     assert (n["park_roofs"], n["rank"], n["top_percent"]) == (4, 2, 50)
     assert (n["near_roofs"], n["near_with_solar"], n["near_untapped_mwp"]) == (2, 1, 0.4)
     assert n["near_saving_rm_per_year"] > 0
+
+
+def test_track_my_project_from_quote_request_to_switch_on(client):
+    with next(app.dependency_overrides[get_db]()) as db:
+        db.add(Installer(id=1, name="Sun Co", district="Johor Bahru", rating=4.5, max_kwp=5000))
+        db.add(Installer(id=2, name="Other Co", district="Johor Bahru"))
+        db.add(User(id=1, email="i@x.my", name="I", role="installer", password_hash="x", installer_id=1))
+        db.add(User(id=2, email="o@x.my", name="O", role="installer", password_hash="x", installer_id=2))
+        db.commit()
+        me, other = ({"Authorization": f"Bearer {create_token(db.get(User, i))}"} for i in (1, 2))
+    rep = client.post("/reports", json={"building_id": 1, "monthly_kwh": 100000, "tariff_code": "MV_GENERAL",
+                                        "max_demand_kw": 300}).json()["public_id"]
+    q = client.post("/quotes", json={"report_public_id": rep, "installer_id": 1, "contact_name": "Ali",
+                                     "contact_phone": "0123456789"}).json()
+    assert q["status"] == "requested" and [u["stage"] for u in q["updates"]] == ["requested"]
+
+    # Only the installer the SME picked can move the project on.
+    assert client.patch(f"/quotes/{q['id']}", json={"status": "site_survey"}, headers=other).status_code == 404
+    assert client.patch(f"/quotes/{q['id']}", json={"status": "won"}, headers=me).status_code == 422
+    client.patch(f"/quotes/{q['id']}", json={"status": "site_survey", "note": "Visit on Monday"}, headers=me)
+    client.patch(f"/quotes/{q['id']}", json={"status": "site_survey"}, headers=me)  # no change, no new entry
+    client.patch(f"/quotes/{q['id']}", json={"status": "signed"}, headers=me)
+
+    # The SME sees the steps on their report, without anyone's phone number.
+    (p,) = client.get(f"/reports/{rep}/projects").json()
+    assert (p["installer_name"], p["status"]) == ("Sun Co", "signed")
+    assert [(u["stage"], u["note"]) for u in p["updates"]] == [
+        ("requested", None), ("site_survey", "Visit on Monday"), ("signed", None)]
+    assert "contact_phone" not in p
+    assert client.get("/installer/leads", headers=me).json()[0]["updates"][-1]["stage"] == "signed"
+
+    d = client.get("/dashboard").json()
+    assert [s["key"] for s in d["steps"]] == ["roofs", "reports", "quote_requests", "signed", "switched_on"]
+    assert [s["count"] for s in d["steps"][2:]] == [1, 1, 0]
+    assert {s["key"]: s["count"] for s in d["projects_at"]}["signed"] == 1 and d["signed_mwp"] > 0
+
+
+def test_old_statuses_are_upgraded_to_project_steps_once(client):
+    with next(app.dependency_overrides[get_db]()) as db:
+        db.add(Installer(id=1, name="Sun Co", district="Johor Bahru"))
+        rep = client.post("/reports", json={"building_id": 1, "monthly_kwh": 100000, "tariff_code": "MV_GENERAL",
+                                            "max_demand_kw": 300}).json()
+        report_id = db.scalar(select(Report.id).where(Report.public_id == rep["public_id"]))
+        for i, old in enumerate(["new", "contacted", "quoted", "won", "lost"], start=1):
+            db.add(QuoteRequest(id=i, report_id=report_id, installer_id=1, contact_name="A", contact_phone="0123456",
+                                status=old))
+        db.commit()
+        assert upgrade_old_statuses(db) == 10
+        assert upgrade_old_statuses(db) == 0
+        got = {q.id: (q.status, [u.stage for u in q.updates]) for q in db.scalars(select(QuoteRequest))}
+    assert got == {1: ("requested", ["requested"]), 2: ("requested", ["requested"]),
+                   3: ("proposal", ["requested", "proposal"]), 4: ("signed", ["requested", "signed"]),
+                   5: ("closed", ["requested", "closed"])}

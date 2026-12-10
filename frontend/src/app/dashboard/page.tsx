@@ -3,16 +3,17 @@ import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { Fragment, useEffect, useState } from "react";
 
+import { STAGE_LABEL } from "@/components/ProjectTracker";
 import { Badge, Card, ErrorBox, Spinner, Stat } from "@/components/ui";
 import { api, type Dashboard, type StepKey } from "@/lib/api";
 import { num, rm } from "@/lib/format";
-import { useI18n, type TKey } from "@/lib/i18n";
+import { fill, useI18n, type TKey } from "@/lib/i18n";
 
 const ParkMap = dynamic(() => import("@/components/ParkMap"), { ssr: false });
 
 const TARIFF_LABEL: Record<string, string> = { LV_GENERAL: "LV General", LV_TOU: "LV Time-of-Use", MV_GENERAL: "MV General" };
 const STEP: Record<StepKey, TKey> = {
-  roofs: "step_roofs", reports: "step_reports", quote_requests: "step_quote_requests", quotes_sent: "step_quotes_sent", won: "step_won",
+  roofs: "step_roofs", reports: "step_reports", quote_requests: "step_quote_requests", signed: "step_signed", switched_on: "step_switched_on",
 };
 
 /** Johor's untapped solar on real roofs, park by park, and what has happened on SuriaJohor. */
@@ -29,6 +30,8 @@ export default function DashboardPage() {
   const sum = (k: "untapped_mwp" | "saving_rm_per_year" | "co2_tonnes_per_year" | "existing_solar") => parks.reduce((s, p) => s + p[k], 0);
   const top = Math.max(...parks.map((p) => p.untapped_mwp), 0.1);
   const mixTotal = Object.values(d.tariff_mix).reduce((a, b) => a + b, 0) || 1;
+  // The busiest step between signing and switch-on is where projects queue up, e.g. waiting for ATAP approval.
+  const nowTop = Math.max(...d.projects_at.slice(3, 7).map((s) => s.count), 0);
   const open = (slug: string) => router.push(`/map?park=${encodeURIComponent(slug)}`);
 
   return (
@@ -90,8 +93,19 @@ export default function DashboardPage() {
           ))}
         </div>
         <p className="mt-3 text-sm text-slate-600">
-          <b className="tabular-nums">{num(d.pipeline_mwp, 2)}</b> {t("dash_pipeline")} · <b className="tabular-nums">{num(d.won_mwp, 2)}</b> {t("dash_won")}
+          <b className="tabular-nums">{num(d.pipeline_mwp, 2)}</b> {t("dash_pipeline")} · <b className="tabular-nums">{num(d.signed_mwp, 2)}</b> {t("dash_signed")}
         </p>
+        <h3 className="mt-6 text-sm font-semibold">{t("dash_now")}</h3>
+        <p className="text-xs text-slate-500">{t("dash_now_help")}</p>
+        <ol className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-8">
+          {d.projects_at.map((s, i) => (
+            <li key={s.key} className={`rounded-lg px-3 py-2 ring-1 ${i >= 3 && i < 7 && s.count === nowTop && nowTop > 0 ? "bg-amber-50 ring-amber-300" : "bg-white ring-slate-200"}`}>
+              <p className="text-lg font-semibold tabular-nums">{num(s.count)}</p>
+              <p className="text-[11px] leading-tight text-slate-600">{t(STAGE_LABEL[s.key])}</p>
+            </li>
+          ))}
+        </ol>
+        {d.projects_closed > 0 && <p className="mt-2 text-xs text-slate-500">{fill(t("dash_closed"), { n: d.projects_closed })}</p>}
         <p className="mt-1 text-xs text-slate-500">{t("dash_sample")}</p>
       </Card>
 

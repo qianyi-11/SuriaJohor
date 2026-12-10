@@ -21,7 +21,8 @@ from sqlalchemy import select
 from app import tariffs
 from app.auth import hash_password
 from app.db import Base, SessionLocal, engine
-from app.models import Bill, Building, Installer, Park, QuoteRequest, Report, User
+from app.models import PROJECT_STEPS, Bill, Building, Installer, Park, QuoteRequest, Report, User
+from app.services import projects
 from app.services import roof as roof_service
 from app.services import savings
 
@@ -143,10 +144,14 @@ def demo_activity(db, n: int) -> None:
         db.commit()
         if i % 2 == 0:
             inst = rng.choice(installers)
-            status = rng.choice(["new", "contacted", "quoted", "quoted", "won"])
-            db.add(QuoteRequest(report_id=rep.id, installer_id=inst.id, contact_name="Demo contact",
-                                contact_phone="+60 12-000 0000", company="Demo SME Sdn Bhd",
-                                message="Sample quote request (demo data)", status=status))
+            stage = rng.choice(PROJECT_STEPS[:7])
+            q = QuoteRequest(report_id=rep.id, installer_id=inst.id, contact_name="Demo contact",
+                             contact_phone="+60 12-000 0000", company="Demo SME Sdn Bhd",
+                             message="Sample quote request (demo data)", status="requested")
+            db.add(q)
+            db.commit()
+            for step in PROJECT_STEPS[:PROJECT_STEPS.index(stage) + 1]:
+                projects.move(q, step)
             db.commit()
 
 

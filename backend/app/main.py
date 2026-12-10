@@ -4,13 +4,15 @@ Run locally:  uvicorn app.main:app --reload --port 8000
 API docs:     http://localhost:8000/docs
 """
 import logging
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from .config import get_settings
-from .db import Base, engine
+from .db import Base, SessionLocal, engine
 from .routers import core, solar
+from .services.projects import upgrade_old_statuses
 
 logging.basicConfig(level=logging.INFO)
 settings = get_settings()
@@ -18,9 +20,18 @@ settings = get_settings()
 if settings.environment == "production" and settings.jwt_secret == type(settings).model_fields["jwt_secret"].default:
     raise RuntimeError("Set JWT_SECRET to a long random value before running in production.")
 
-Base.metadata.create_all(engine)
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    # Runs when the server starts, not on import, so tests never touch the real database.
+    Base.metadata.create_all(engine)
+    with SessionLocal() as db:
+        upgrade_old_statuses(db)
+    yield
+
 
 app = FastAPI(
+    lifespan=lifespan,
     title=settings.app_name,
     version="0.1.0",
     description=(

@@ -5,10 +5,11 @@ import { Suspense, useEffect, useMemo, useState } from "react";
 
 import { FinancingCard, PathwaysCard, PolicyNotice } from "@/components/Pathways";
 import { MapsLink } from "@/components/MapsLink";
+import { ProjectTracker } from "@/components/ProjectTracker";
 import { Badge, Button, Card, ErrorBox, LinkButton, Spinner, Stat } from "@/components/ui";
-import { api, type Match, type MonthRow, type Report } from "@/lib/api";
+import { api, type Match, type MonthRow, type Project, type Report } from "@/lib/api";
 import { MONTHS, num, rm } from "@/lib/format";
-import { useI18n } from "@/lib/i18n";
+import { fill, useI18n } from "@/lib/i18n";
 import { bestGrid, layoutRoof, type LayoutSettings, type Obstacle } from "@/lib/roof";
 import { useSite } from "@/lib/useSite";
 
@@ -68,6 +69,25 @@ function QuoteForm({ reportId, ownCompany, installer, onDone }: { reportId: stri
   );
 }
 
+/** Track my project: every quote request on this report, moved on by the installer step by step. */
+function ProjectsCard({ projects }: { projects: Project[] }) {
+  const { t } = useI18n();
+  return (
+    <Card className="ring-2 ring-emerald-200">
+      <h2 className="font-semibold">{t("pt_title")}</h2>
+      <p className="mt-1 text-sm text-slate-600">{t("pt_intro")}</p>
+      <div className="mt-4 divide-y divide-slate-100">
+        {projects.map((p) => (
+          <div key={p.id} className="py-4 first:pt-0 last:pb-0">
+            <p className="mb-3 text-sm font-medium">{fill(t("pt_with"), { name: p.installer_name })}</p>
+            <ProjectTracker status={p.status} updates={p.updates} />
+          </div>
+        ))}
+      </div>
+    </Card>
+  );
+}
+
 function RoofCard({ report }: { report: Report }) {
   const { t } = useI18n();
   const site = useSite(report.building);
@@ -104,10 +124,18 @@ function ReportView() {
   const [sent, setSent] = useState<number[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [projects, setProjects] = useState<Project[]>([]);
 
   useEffect(() => {
     api.report(id).then(setReport).catch((e) => setError(e.message));
     api.matches(id).then(setMatches).catch(() => setMatches([]));
+    // Pick up the installer's latest step whenever the SME comes back to this tab.
+    const load = () => api.projects(id).then(setProjects).catch(() => {});
+    load();
+    const onShow = () => { if (document.visibilityState === "visible") load(); };
+    document.addEventListener("visibilitychange", onShow);
+    window.addEventListener("focus", load);
+    return () => { document.removeEventListener("visibilitychange", onShow); window.removeEventListener("focus", load); };
   }, [id]);
 
   if (error) return <div className="p-8"><ErrorBox message={error} /></div>;
@@ -150,6 +178,7 @@ function ReportView() {
       {r.atap_limit && r.limited_by === "atap" && (
         <p className="text-sm text-slate-600">{t("rep_limited")} {num(r.atap_limit.max_kwp, 0)} kWp{r.atap_limit.max_demand_source === "estimated" ? ` (${t("ds_estimated")})` : ""}. {t("rep_roof_fits")} {num(r.roof_max_kwp, 0)} kWp.</p>
       )}
+      {projects.length > 0 && <ProjectsCard projects={projects} />}
       {report.building.footprint && r.pathways && <RoofCard report={report} />}
       {r.pathways && <PathwaysCard data={r.pathways} />}
       {r.financing && <FinancingCard data={r.financing} reportId={report.public_id} />}
@@ -210,7 +239,7 @@ function ReportView() {
               {sent.includes(m.id) ? (
                 <p className="mt-2 text-sm font-medium text-emerald-600">✓ {t("rep_quote_sent")}</p>
               ) : open === m.id ? (
-                <QuoteForm reportId={report.public_id} ownCompany={report.inputs.company ?? ""} installer={m} onDone={() => { setSent([...sent, m.id]); setOpen(null); }} />
+                <QuoteForm reportId={report.public_id} ownCompany={report.inputs.company ?? ""} installer={m} onDone={() => { setSent([...sent, m.id]); setOpen(null); api.projects(id).then(setProjects).catch(() => {}); }} />
               ) : (
                 <Button variant="ghost" className="mt-2" onClick={() => setOpen(m.id)}>{t("rep_quote")}</Button>
               )}

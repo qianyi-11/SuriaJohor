@@ -100,20 +100,28 @@ export interface Installer {
   description: string; is_sample: boolean;
 }
 export interface Match extends Installer { match_score: number; match_reasons: string[] }
-export type QuoteStatus = "new" | "contacted" | "quoted" | "won" | "lost";
+/** From quote request to switch-on, as a Malaysian installer runs a commercial solar job. */
+export const PROJECT_STEPS = ["requested", "site_survey", "proposal", "signed", "atap_submitted", "atap_approved",
+  "installing", "switched_on"] as const;
+export type ProjectStep = (typeof PROJECT_STEPS)[number];
+export type ProjectStage = ProjectStep | "closed";
+export interface ProjectUpdate { stage: ProjectStage; note: string | null; created_at: string }
+/** A quote request as the SME sees it on their report: the installer and the steps, no contact details. */
+export interface Project { id: number; installer_name: string; status: ProjectStage; created_at: string; updates: ProjectUpdate[] }
 export interface Lead {
   id: number; installer_id: number; contact_name: string; contact_phone: string; company: string | null;
-  message: string | null; status: QuoteStatus; quoted_kwp: number | null; created_at: string;
+  message: string | null; status: ProjectStage; quoted_kwp: number | null; created_at: string; updates: ProjectUpdate[];
   report_public_id: string; recommended_kwp: number; annual_saving_rm: number; building_name: string | null;
   park_name: string | null;
 }
-export type StepKey = "roofs" | "reports" | "quote_requests" | "quotes_sent" | "won";
+export type StepKey = "roofs" | "reports" | "quote_requests" | "signed" | "switched_on";
 export interface ParkPotential {
   slug: string; name: string; district: string; lat: number; lng: number; roofs: number; existing_solar: number;
   untapped_mwp: number; untapped_gwh_per_year: number; saving_rm_per_year: number; co2_tonnes_per_year: number; reports: number;
 }
 export interface Dashboard {
-  steps: { key: StepKey; count: number }[]; pipeline_mwp: number; won_mwp: number;
+  steps: { key: StepKey; count: number }[]; pipeline_mwp: number; signed_mwp: number;
+  projects_at: { key: ProjectStep; count: number }[]; projects_closed: number;
   parks: ParkPotential[];
   tariff_mix: Record<string, number>;
   api_usage: { google_solar_today: number; google_solar_daily_cap: number; google_configured: boolean; claude_configured: boolean; claude_today: number; claude_daily_cap: number };
@@ -186,9 +194,10 @@ export const api = {
   installers: () => request<Installer[]>("/installers"),
   requestQuote: (q: { report_public_id: string; installer_id: number; contact_name: string; contact_phone: string; company?: string; message?: string }) =>
     request<{ id: number }>("/quotes", { method: "POST", body: JSON.stringify(q) }),
+  projects: (reportId: string) => request<Project[]>(`/reports/${reportId}/projects`),
   leads: () => request<Lead[]>("/installer/leads"),
-  updateLead: (id: number, status: QuoteStatus) =>
-    request<Lead>(`/quotes/${id}`, { method: "PATCH", body: JSON.stringify({ status }) }),
+  moveProject: (id: number, status: ProjectStage, note?: string) =>
+    request<Lead>(`/quotes/${id}`, { method: "PATCH", body: JSON.stringify({ status, note: note || null }) }),
   dashboard: () => request<Dashboard>("/dashboard"),
 };
 

@@ -134,11 +134,29 @@ class QuoteRequest(Base):
     contact_phone: Mapped[str] = mapped_column(String(40))
     company: Mapped[str | None] = mapped_column(String(255), nullable=True)
     message: Mapped[str | None] = mapped_column(Text, nullable=True)
-    status: Mapped[str] = mapped_column(String(20), default="new")  # new|contacted|quoted|won|lost
+    status: Mapped[str] = mapped_column(String(20), default="requested")  # one of PROJECT_STEPS or "closed"
     quoted_kwp: Mapped[float | None] = mapped_column(Float, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     report: Mapped[Report] = relationship()
     installer: Mapped[Installer] = relationship()
+    updates: Mapped[list["QuoteUpdate"]] = relationship(order_by="QuoteUpdate.id", cascade="all, delete-orphan")
+
+
+# From quote request to switch-on, as a Malaysian installer runs a commercial solar job.
+PROJECT_STEPS = ("requested", "site_survey", "proposal", "signed", "atap_submitted", "atap_approved",
+                 "installing", "switched_on")
+CLOSED = "closed"  # the SME or the installer is not going ahead
+
+
+class QuoteUpdate(Base):
+    """One step change on a project, with the date, so the SME sees a timeline like a parcel tracker."""
+
+    __tablename__ = "quote_updates"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    quote_id: Mapped[int] = mapped_column(ForeignKey("quote_requests.id"), index=True)
+    stage: Mapped[str] = mapped_column(String(20))
+    note: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
 class ApiUsage(Base):

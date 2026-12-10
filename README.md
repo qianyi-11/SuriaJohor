@@ -30,7 +30,14 @@ on SuriaJohor.
 
 The **untapped solar** page (`/dashboard`) shows Johor's untapped solar on real roofs, park by park: a bubble map,
 a ranked list with MWp, RM saving and CO₂ for each park, and what has happened on SuriaJohor from roof to signed
-project. Click a park to open it on the map.
+project. Click a park to open it on the map. "Where projects are now" counts projects at each step, so you can see
+where they get stuck, for example waiting for ATAP approval.
+
+**Track my project**: after a quote request, the SME's report shows an 8-step tracker, like a parcel tracker:
+quote requested → site survey → final proposal → contract signed → ATAP submitted → ATAP approved → installing →
+switched on. The installer moves the project on from their page (`/installer`), with an optional note, and each step
+keeps its date. The SME's view never shows contact details. Older quote requests (new/contacted/quoted/won/lost) are
+moved to the nearest step once, when the backend starts.
 
 ## What's inside
 
@@ -94,7 +101,7 @@ Created by the seed script; the password is `SEED_DEMO_PASSWORD` in `backend/.en
 | Role | Email | Sees |
 |---|---|---|
 | SME | sme@demo.suriajohor.my | Map, reports |
-| Installer | installer@demo.suriajohor.my | Quote requests (leads) and status updates |
+| Installer | installer@demo.suriajohor.my | Quote requests, moved on step by step to switch-on |
 | Government | gov@demo.suriajohor.my | Untapped solar page; can re-scan roofs |
 
 ## Turning on the real services (all inside free allowances)
