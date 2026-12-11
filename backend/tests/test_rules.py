@@ -126,3 +126,11 @@ def test_money_back_chart_matches_each_option():
         assert len(t["cashflow_rm"]) == 13  # a tenant's line stops when the lease ends
         assert abs(sum(t["cashflow_rm"]) - t["lifetime_rm"]) <= 13
     assert option(owner, "buy")["cashflow_rm"][0] < 0  # cash is paid on day one
+
+
+def test_supabase_address_uses_installed_driver():
+    from app.db import normalize_url
+    assert normalize_url("postgresql://u:p@h:5432/postgres") == "postgresql+psycopg://u:p@h:5432/postgres"
+    assert normalize_url("postgres://u:p@h/db") == "postgresql+psycopg://u:p@h/db"
+    assert normalize_url("postgresql+psycopg://u:p@h/db") == "postgresql+psycopg://u:p@h/db"
+    assert normalize_url("sqlite:///./suriajohor.db") == "sqlite:///./suriajohor.db"
