@@ -232,7 +232,7 @@ const en = {
   pt_reopen: "Reopen",
   pt_done: "Switched on ☀ Your roof is making power.",
   leads_intro: "Move each project on as the work happens. Your customer sees every step on their report.",
-  nb_joined: "🤝 {n} factories in this park joined the group quote ({mwp} MWp together).",
+  nb_joined: "🤝 {n} in this park joined the group quote ({mwp} MWp together).",
   gb_title: "Join the {park} group quote",
   gb_intro: "Factories in this park ask installers for one price together. A bigger order falls into a cheaper price band. Other members never see your name.",
   gb_members: "factories joined",
@@ -260,7 +260,11 @@ const en = {
   ig_sent: "Your price: RM{rm}/kWp",
   ig_accepted: "{n} accepted",
   ig_empty: "No park groups yet.",
-  dash_groups: "Group quotes: {f} factories in {p} parks, {mwp} MWp together.",
+  dash_groups: "Group quotes: {f} in {p}, {mwp} MWp together.",
+  n_factory: "{n} factory",
+  n_factories: "{n} factories",
+  n_park: "{n} park",
+  n_parks: "{n} parks",
 };
 
 type Dict = typeof en;
@@ -494,7 +498,7 @@ const ms: Dict = {
   pt_reopen: "Buka semula",
   pt_done: "Dihidupkan ☀ Bumbung anda kini menjana tenaga.",
   leads_intro: "Kemas kini setiap projek apabila kerja berjalan. Pelanggan anda nampak setiap langkah dalam laporan mereka.",
-  nb_joined: "🤝 {n} kilang di taman ini menyertai sebut harga berkumpulan ({mwp} MWp bersama).",
+  nb_joined: "🤝 {n} di taman ini menyertai sebut harga berkumpulan ({mwp} MWp bersama).",
   gb_title: "Sertai sebut harga berkumpulan {park}",
   gb_intro: "Kilang di taman ini meminta satu harga bersama daripada pemasang. Pesanan lebih besar masuk ke jalur harga lebih murah. Ahli lain tidak nampak nama anda.",
   gb_members: "kilang menyertai",
@@ -522,7 +526,11 @@ const ms: Dict = {
   ig_sent: "Harga anda: RM{rm}/kWp",
   ig_accepted: "{n} menerima",
   ig_empty: "Belum ada kumpulan taman.",
-  dash_groups: "Sebut harga berkumpulan: {f} kilang di {p} taman, {mwp} MWp bersama.",
+  dash_groups: "Sebut harga berkumpulan: {f} di {p}, {mwp} MWp bersama.",
+  n_factory: "{n} kilang",
+  n_factories: "{n} kilang",
+  n_park: "{n} taman",
+  n_parks: "{n} taman",
 };
 
 const zh: Dict = {
@@ -754,7 +762,7 @@ const zh: Dict = {
   pt_reopen: "重新开启",
   pt_done: "已启用发电 ☀ 您的屋顶正在发电。",
   leads_intro: "随着工程进展更新每个项目。您的客户会在报告上看到每一步。",
-  nb_joined: "🤝 本园区已有 {n} 家工厂加入团购报价（合计 {mwp} MWp）。",
+  nb_joined: "🤝 本园区已有 {n}加入团购报价（合计 {mwp} MWp）。",
   gb_title: "加入{park}团购报价",
   gb_intro: "本园区的工厂一起向安装商索取同一个价格。订单越大，进入越便宜的价格区间。其他成员看不到您的名字。",
   gb_members: "家工厂已加入",
@@ -782,7 +790,11 @@ const zh: Dict = {
   ig_sent: "您的价格：RM{rm}/kWp",
   ig_accepted: "{n} 家已接受",
   ig_empty: "暂无园区团购。",
-  dash_groups: "团购报价：{p} 个园区共 {f} 家工厂，合计 {mwp} MWp。",
+  dash_groups: "团购报价：{p}共 {f}，合计 {mwp} MWp。",
+  n_factory: "{n} 家工厂",
+  n_factories: "{n} 家工厂",
+  n_park: "{n} 个园区",
+  n_parks: "{n} 个园区",
 };
 
 const DICTS: Record<Lang, Dict> = { en, ms, zh };

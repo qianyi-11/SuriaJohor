@@ -105,7 +105,7 @@ export default function DashboardPage() {
             </li>
           ))}
         </ol>
-        {d.groups.factories > 0 && <p className="mt-4 text-sm text-slate-700">🤝 {fill(t("dash_groups"), { f: d.groups.factories, p: d.groups.parks, mwp: num(d.groups.mwp, 2) })}</p>}
+        {d.groups.factories > 0 && <p className="mt-4 text-sm text-slate-700">🤝 {fill(t("dash_groups"), { f: fill(t(d.groups.factories === 1 ? "n_factory" : "n_factories"), { n: d.groups.factories }), p: fill(t(d.groups.parks === 1 ? "n_park" : "n_parks"), { n: d.groups.parks }), mwp: num(d.groups.mwp, 2) })}</p>}
         {d.projects_closed > 0 && <p className="mt-2 text-xs text-slate-500">{fill(t("dash_closed"), { n: d.projects_closed })}</p>}
         <p className="mt-1 text-xs text-slate-500">{t("dash_sample")}</p>
       </Card>
