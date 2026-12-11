@@ -23,9 +23,9 @@ export function EsgCard({ solarKwh, solarSharePct, co2PerYear, efKgPerKwh, degra
     <Card>
       <h2 className="font-semibold">{t("esg_title")}</h2>
       <p className="mt-1 text-sm text-slate-600">{t("esg_intro")}</p>
-      <dl className="mt-4 grid grid-cols-2 gap-y-4 border-t border-slate-100 pt-4 md:grid-cols-4 md:divide-x md:divide-slate-200">
+      <dl className="mt-4 grid grid-cols-2 gap-3 md:grid-cols-4">
         {tiles.map(([value, label]) => (
-          <div key={label} className="flex flex-col-reverse justify-end pr-4 md:px-5 md:first:pl-0">
+          <div key={label} className="flex flex-col-reverse justify-end rounded-xl border border-slate-200 bg-slate-50 p-4">
             <dt className="mt-0.5 text-sm text-slate-500">{label}</dt>
             <dd className="text-2xl font-semibold tabular-nums text-slate-900">{value}</dd>
           </div>
