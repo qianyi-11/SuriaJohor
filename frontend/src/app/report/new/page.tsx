@@ -21,8 +21,8 @@ const PROFILES: { code: Profile; label: string }[] = [
 ];
 
 const GOALS: { code: Goal; key: TKey }[] = [
-  { code: "save_most", key: "goal_save" }, { code: "no_upfront", key: "goal_upfront" }, { code: "green_fast", key: "goal_green" },
-];
+  { code: "save_most", key: "goal_save" }, { code: "no_upfront", key: "goal_upfront" },
+];  // "green_fast" is no longer offered: factory solar is sized to the factory's own use, not to fill the roof.
 const NO_ANSWERS: SiteAnswers = {
   ownership: null, landlord_agrees: null, lease_years_left: null, multi_tenant: null, own_generator: null,
   existing_scheme: null, cash_budget_rm: null, goal: "save_most",

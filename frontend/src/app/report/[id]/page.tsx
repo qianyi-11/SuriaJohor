@@ -103,7 +103,10 @@ function ReportView() {
   const [copied, setCopied] = useState(false);
   const [projects, setProjects] = useState<Project[]>([]);
 
-  const loadProjects = useCallback(() => { api.projects(id).then(setProjects).catch(() => {}); }, [id]);
+  const loadProjects = useCallback(() => api.projects(id).then(setProjects).catch(() => {}), [id]);
+  // After a quote request or group-price accept, take the SME up to the tracker that just appeared.
+  const showTracker = useCallback(() => loadProjects().then(() => requestAnimationFrame(() =>
+    document.getElementById("track")?.scrollIntoView({ behavior: "smooth" }))), [loadProjects]);
 
   useEffect(() => {
     api.report(id).then(setReport).catch((e) => setError(e.message));
@@ -157,7 +160,7 @@ function ReportView() {
       {r.atap_limit && r.limited_by === "atap" && (
         <p className="text-sm text-slate-600">{t("rep_limited")} {num(r.atap_limit.max_kwp, 0)} kWp{r.atap_limit.max_demand_source === "estimated" ? ` (${t("ds_estimated")})` : ""}. {t("rep_roof_fits")} {num(r.roof_max_kwp, 0)} kWp.</p>
       )}
-      {projects.length > 0 && <ProjectsCard projects={projects} />}
+      {projects.length > 0 && <div id="track" className="scroll-mt-20"><ProjectsCard projects={projects} /></div>}
       {report.building.footprint && r.pathways && <RoofCard report={report} />}
       {r.pathways && <PathwaysCard data={r.pathways} />}
       {r.financing && <FinancingCard data={r.financing} reportId={report.public_id} />}
@@ -201,7 +204,7 @@ function ReportView() {
         <MonthlyChart months={r.year1.months} selfLabel={`${t("rep_self")} · ${r.year1.self_consumption_pct}%`} exportLabel={t("rep_export")} />
       </Card>
 
-      <GroupCard reportId={report.public_id} ownCompany={report.inputs.company ?? ""} onAccepted={loadProjects} />
+      <GroupCard reportId={report.public_id} ownCompany={report.inputs.company ?? ""} onAccepted={showTracker} />
 
       <Card className="print:hidden">
         <h2 className="font-semibold">{t("rep_installers")}</h2>
@@ -218,11 +221,11 @@ function ReportView() {
               </div>
               <p className="mt-1 text-sm text-slate-600">{m.match_reasons.join(" · ")}</p>
               {sent.includes(m.id) ? (
-                <p className="mt-2 text-sm font-medium text-emerald-600">✓ {t("rep_quote_sent")}</p>
+                <p className="mt-2 text-sm font-medium text-emerald-600">✓ {t("rep_quote_sent")} · <a href="#track" className="underline hover:text-emerald-800">{t("rep_track")}</a></p>
               ) : open === m.id ? (
                 <ContactForm ownCompany={report.inputs.company ?? ""} label={t("q_send")} onSend={async (c) => {
                   await api.requestQuote({ report_public_id: report.public_id, installer_id: m.id, ...c });
-                  setSent([...sent, m.id]); setOpen(null); loadProjects();
+                  setSent([...sent, m.id]); setOpen(null); showTracker();
                 }} />
               ) : (
                 <Button variant="ghost" className="mt-2" onClick={() => setOpen(m.id)}>{t("rep_quote")}</Button>
