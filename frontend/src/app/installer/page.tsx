@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 
 import { nextStep, ProjectTracker, reachedStep, STAGE_LABEL } from "@/components/ProjectTracker";
 import { Badge, Button, Card, ErrorBox, LinkButton, Spinner } from "@/components/ui";
-import { api, type Lead, type ProjectStage } from "@/lib/api";
+import { api, type InstallerGroup, type Lead, type ProjectStage } from "@/lib/api";
 import { num, rm } from "@/lib/format";
 import { useAuth } from "@/lib/auth";
 import { fill, useI18n } from "@/lib/i18n";
@@ -53,14 +53,57 @@ function LeadCard({ lead, onMove }: { lead: Lead; onMove: (stage: ProjectStage, 
   );
 }
 
+/** A park group: roof sizes only (no names), our price band, and one price from this installer for all of them. */
+function GroupOfferCard({ group, onSaved }: { group: InstallerGroup; onSaved: (g: InstallerGroup) => void }) {
+  const { t } = useI18n();
+  const [price, setPrice] = useState(group.my_offer ? String(group.my_offer.rm_per_kwp) : "");
+  const [note, setNote] = useState(group.my_offer?.note ?? "");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const value = Number(price);
+  async function send() {
+    setBusy(true); setErr(null);
+    try { onSaved(await api.offerGroupPrice(group.park_slug, value, note)); } catch (e) { setErr((e as Error).message); }
+    setBusy(false);
+  }
+  const total = group.total_kwp >= 1000 ? `${num(group.total_kwp / 1000, 2)} MWp` : `${num(group.total_kwp, 0)} kWp`;
+  return (
+    <Card className="space-y-3 ring-2 ring-amber-200">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="font-medium">🤝 {group.park_name}</span>
+        <span className="text-sm text-slate-500">{group.district}</span>
+        {group.sample_members > 0 && <Badge tone="amber">{t("sample_badge")}</Badge>}
+        {group.accepted > 0 && <Badge tone="green">{fill(t("ig_accepted"), { n: group.accepted })}</Badge>}
+        <span className="ml-auto text-sm"><b>{num(group.members)}</b> {t("gb_members")} · <b>{total}</b> {t("gb_together")}</span>
+      </div>
+      <div className="text-sm text-slate-600">
+        {t("ig_sizes")}: {group.sizes_kwp.map((k, i) => <span key={i} className="mr-1 inline-block rounded bg-slate-100 px-1.5 py-0.5 tabular-nums">{num(k)}</span>)}
+      </div>
+      {group.group_rm_per_kwp != null && <p className="text-sm text-slate-600">{t("ig_band")}: <b>{rm(group.group_rm_per_kwp)}/kWp</b></p>}
+      {group.my_offer && <p className="text-sm font-medium text-emerald-700">{fill(t("ig_sent"), { rm: num(group.my_offer.rm_per_kwp) })}</p>}
+      <div className="flex flex-wrap items-center gap-2">
+        <input type="number" min={1000} max={5000} step={50} aria-label={t("ig_price")} placeholder={t("ig_price")} value={price}
+          onChange={(e) => setPrice(e.target.value)} className="w-48 rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+        <input maxLength={300} placeholder={t("ig_note")} value={note} onChange={(e) => setNote(e.target.value)}
+          className="min-w-[200px] flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+        <Button onClick={send} disabled={busy || !(value >= 1000 && value <= 5000)}>{group.my_offer ? t("ig_update") : t("ig_send")}</Button>
+      </div>
+      {err && <ErrorBox message={err} />}
+    </Card>
+  );
+}
+
 export default function InstallerLeads() {
   const { t } = useI18n();
   const { user, ready } = useAuth();
   const [leads, setLeads] = useState<Lead[] | null>(null);
+  const [groups, setGroups] = useState<InstallerGroup[]>([]);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (user?.role === "installer") api.leads().then(setLeads).catch((e) => setError(e.message));
+    if (user?.role !== "installer") return;
+    api.leads().then(setLeads).catch((e) => setError(e.message));
+    api.installerGroups().then(setGroups).catch(() => setGroups([]));
   }, [user]);
 
   async function move(id: number, stage: ProjectStage, note: string) {
@@ -78,11 +121,23 @@ export default function InstallerLeads() {
   }
   return (
     <div className="mx-auto max-w-5xl space-y-4 px-4 py-10">
-      <div>
-        <h1 className="text-2xl font-semibold">{t("leads_title")}</h1>
-        <p className="mt-1 text-slate-600">{t("leads_intro")}</p>
-      </div>
+      <h1 className="text-2xl font-semibold">{t("nav_leads")}</h1>
       {error && <ErrorBox message={error} />}
+      {groups.length > 0 && (
+        <section className="space-y-3">
+          <div>
+            <h2 className="text-lg font-semibold">{t("ig_title")}</h2>
+            <p className="text-sm text-slate-600">{t("ig_intro")}</p>
+          </div>
+          {groups.map((g) => (
+            <GroupOfferCard key={g.park_slug} group={g} onSaved={(saved) => setGroups((gs) => gs.map((x) => (x.park_slug === saved.park_slug ? saved : x)))} />
+          ))}
+        </section>
+      )}
+      <div className={groups.length > 0 ? "pt-4" : ""}>
+        <h2 className="text-lg font-semibold">{t("leads_title")}</h2>
+        <p className="text-sm text-slate-600">{t("leads_intro")}</p>
+      </div>
       {!leads ? <Spinner label={t("loading")} /> : leads.length === 0 ? <p className="text-slate-500">{t("leads_empty")}</p> : (
         <div className="space-y-3">
           {leads.map((l) => <LeadCard key={l.id} lead={l} onMove={(stage, note) => move(l.id, stage, note)} />)}

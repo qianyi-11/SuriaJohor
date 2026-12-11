@@ -168,3 +168,30 @@ class ApiUsage(Base):
     service: Mapped[str] = mapped_column(String(40))
     day: Mapped[str] = mapped_column(String(10))  # YYYY-MM-DD (UTC)
     count: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class GroupMember(Base):
+    """A factory that joined its park's group quote. Other members never see who it is."""
+
+    __tablename__ = "group_members"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    park_id: Mapped[int] = mapped_column(ForeignKey("parks.id"), index=True)
+    report_id: Mapped[int] = mapped_column(ForeignKey("reports.id"), unique=True)
+    kwp: Mapped[float] = mapped_column(Float)
+    accepted_offer_id: Mapped[int | None] = mapped_column(ForeignKey("group_offers.id"), nullable=True)
+    is_sample: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class GroupOffer(Base):
+    """One installer's price per kWp for every factory in a park group."""
+
+    __tablename__ = "group_offers"
+    __table_args__ = (UniqueConstraint("park_id", "installer_id"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    park_id: Mapped[int] = mapped_column(ForeignKey("parks.id"), index=True)
+    installer_id: Mapped[int] = mapped_column(ForeignKey("installers.id"))
+    rm_per_kwp: Mapped[float] = mapped_column(Float)
+    note: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    installer: Mapped[Installer] = relationship()

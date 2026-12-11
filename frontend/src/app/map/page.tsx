@@ -207,6 +207,7 @@ function NeighboursCard({ n }: { n: Neighbours }) {
       )}
       {n.near_with_solar > 0 && <p className="mt-1">☀ {fill(t("nb_solar"), { n: n.near_with_solar })}</p>}
       {n.near_with_report > 0 && <p className="mt-1">{fill(t("nb_reported"), { n: n.near_with_report })}</p>}
+      {(n.group_members ?? 0) > 0 && <p className="mt-2 font-medium text-amber-900">{fill(t("nb_joined"), { n: n.group_members ?? 0, mwp: num(n.group_mwp ?? 0, 2) })}</p>}
       {n.near_roofs > 0 && <p className="mt-2 text-xs text-slate-600">{t("nb_group")}</p>}
     </div>
   );

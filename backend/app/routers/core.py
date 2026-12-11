@@ -9,6 +9,7 @@ from ..auth import create_token, current_user, require_role, verify_password
 from ..db import get_db
 from ..models import Building, Park, User
 from ..schemas import BuildingOut, LocateIn, LoginIn, ParkOut, RoofOut, SearchHit, TokenOut, UserOut
+from ..services import groups
 from ..services import roof as roof_service
 from ..services import search as search_service
 
@@ -116,7 +117,11 @@ def building_neighbours(building_id: int, db: Session = Depends(get_db)):
     b = _building(db, building_id)
     if b.roof is None:
         roof_service.assess(db, b)
-    return roof_service.neighbours(db, b)
+    out = roof_service.neighbours(db, b)
+    if b.park_id:
+        g = groups.summary(db, b.park_id)
+        out |= {"group_members": g["members"], "group_mwp": round(g["total_kwp"] / 1000, 3)}
+    return out
 
 
 @router.post("/buildings/{building_id}/assess", response_model=RoofOut, tags=["buildings"])

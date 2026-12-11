@@ -1,9 +1,11 @@
 "use client";
 import dynamic from "next/dynamic";
 import { useParams } from "next/navigation";
-import { Suspense, useEffect, useMemo, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 
 import { FinancingCard, PathwaysCard, PolicyNotice } from "@/components/Pathways";
+import { ContactForm } from "@/components/ContactForm";
+import { GroupCard } from "@/components/GroupCard";
 import { MapsLink } from "@/components/MapsLink";
 import { ProjectTracker } from "@/components/ProjectTracker";
 import { Badge, Button, Card, ErrorBox, LinkButton, Spinner, Stat } from "@/components/ui";
@@ -40,31 +42,6 @@ function MonthlyChart({ months, selfLabel, exportLabel }: { months: MonthRow[]; 
         <span className="flex items-center gap-1.5"><span className="h-3 w-3 rounded-sm bg-emerald-500" />{selfLabel}</span>
         <span className="flex items-center gap-1.5"><span className="h-3 w-3 rounded-sm bg-sky-300" />{exportLabel}</span>
       </div>
-    </div>
-  );
-}
-
-function QuoteForm({ reportId, ownCompany, installer, onDone }: { reportId: string; ownCompany: string; installer: Match; onDone: () => void }) {
-  const { t } = useI18n();
-  const [name, setName] = useState("");
-  const [phone, setPhone] = useState("");
-  const [company, setCompany] = useState(ownCompany);
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState<string | null>(null);
-  async function send() {
-    setBusy(true); setErr(null);
-    try {
-      await api.requestQuote({ report_public_id: reportId, installer_id: installer.id, contact_name: name, contact_phone: phone, company });
-      onDone();
-    } catch (e) { setErr((e as Error).message); setBusy(false); }
-  }
-  return (
-    <div className="mt-3 grid gap-2 md:grid-cols-3">
-      <input className="rounded-lg border border-slate-300 px-3 py-2 text-sm" placeholder={t("q_name")} value={name} onChange={(e) => setName(e.target.value)} />
-      <input className="rounded-lg border border-slate-300 px-3 py-2 text-sm" placeholder={t("q_phone")} value={phone} onChange={(e) => setPhone(e.target.value)} />
-      <input className="rounded-lg border border-slate-300 px-3 py-2 text-sm" placeholder={t("q_company")} value={company} onChange={(e) => setCompany(e.target.value)} />
-      {err && <div className="md:col-span-3"><ErrorBox message={err} /></div>}
-      <Button className="md:col-span-3" onClick={send} disabled={busy || name.length < 2 || phone.length < 7}>{t("q_send")}</Button>
     </div>
   );
 }
@@ -126,17 +103,19 @@ function ReportView() {
   const [copied, setCopied] = useState(false);
   const [projects, setProjects] = useState<Project[]>([]);
 
+  const loadProjects = useCallback(() => { api.projects(id).then(setProjects).catch(() => {}); }, [id]);
+
   useEffect(() => {
     api.report(id).then(setReport).catch((e) => setError(e.message));
     api.matches(id).then(setMatches).catch(() => setMatches([]));
     // Pick up the installer's latest step whenever the SME comes back to this tab.
-    const load = () => api.projects(id).then(setProjects).catch(() => {});
+    const load = () => loadProjects();
     load();
     const onShow = () => { if (document.visibilityState === "visible") load(); };
     document.addEventListener("visibilitychange", onShow);
     window.addEventListener("focus", load);
     return () => { document.removeEventListener("visibilitychange", onShow); window.removeEventListener("focus", load); };
-  }, [id]);
+  }, [id, loadProjects]);
 
   if (error) return <div className="p-8"><ErrorBox message={error} /></div>;
   if (!report) return <div className="p-8"><Spinner label={t("loading")} /></div>;
@@ -222,6 +201,8 @@ function ReportView() {
         <MonthlyChart months={r.year1.months} selfLabel={`${t("rep_self")} · ${r.year1.self_consumption_pct}%`} exportLabel={t("rep_export")} />
       </Card>
 
+      <GroupCard reportId={report.public_id} ownCompany={report.inputs.company ?? ""} onAccepted={loadProjects} />
+
       <Card className="print:hidden">
         <h2 className="font-semibold">{t("rep_installers")}</h2>
         <div className="mt-3 divide-y divide-slate-100">
@@ -239,7 +220,10 @@ function ReportView() {
               {sent.includes(m.id) ? (
                 <p className="mt-2 text-sm font-medium text-emerald-600">✓ {t("rep_quote_sent")}</p>
               ) : open === m.id ? (
-                <QuoteForm reportId={report.public_id} ownCompany={report.inputs.company ?? ""} installer={m} onDone={() => { setSent([...sent, m.id]); setOpen(null); api.projects(id).then(setProjects).catch(() => {}); }} />
+                <ContactForm ownCompany={report.inputs.company ?? ""} label={t("q_send")} onSend={async (c) => {
+                  await api.requestQuote({ report_public_id: report.public_id, installer_id: m.id, ...c });
+                  setSent([...sent, m.id]); setOpen(null); loadProjects();
+                }} />
               ) : (
                 <Button variant="ghost" className="mt-2" onClick={() => setOpen(m.id)}>{t("rep_quote")}</Button>
               )}

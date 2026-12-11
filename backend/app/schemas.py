@@ -253,3 +253,14 @@ class QuoteStatusIn(BaseModel):
     status: ProjectStage
     note: str | None = Field(default=None, max_length=300)
     quoted_kwp: float | None = Field(default=None, gt=0)
+
+
+class ContactIn(BaseModel):
+    contact_name: str = Field(min_length=2, max_length=120)
+    contact_phone: str = Field(min_length=7, max_length=30)
+    company: str | None = Field(default=None, max_length=200)
+
+
+class GroupOfferIn(BaseModel):
+    rm_per_kwp: float = Field(ge=1000, le=5000)
+    note: str | None = Field(default=None, max_length=300)

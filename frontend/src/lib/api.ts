@@ -122,6 +122,7 @@ export interface ParkPotential {
 export interface Dashboard {
   steps: { key: StepKey; count: number }[]; pipeline_mwp: number; signed_mwp: number;
   projects_at: { key: ProjectStep; count: number }[]; projects_closed: number;
+  groups: { factories: number; parks: number; mwp: number };
   parks: ParkPotential[];
   tariff_mix: Record<string, number>;
   api_usage: { google_solar_today: number; google_solar_daily_cap: number; google_configured: boolean; claude_configured: boolean; claude_today: number; claude_daily_cap: number };
@@ -131,7 +132,24 @@ export interface Dashboard {
 export interface Neighbours {
   park_roofs: number; rank: number | null; top_percent: number | null; reach_km: number; near_roofs: number;
   near_with_solar: number; near_with_report: number; near_untapped_mwp: number; near_saving_rm_per_year: number;
+  group_members?: number; group_mwp?: number;
 }
+
+/** Park group buying: one price from an installer for every factory in the park group. */
+export interface GroupOffer {
+  id: number; installer_name: string; seda_registered: boolean; is_sample: boolean; rating: number; rm_per_kwp: number; note: string | null;
+  below_pct: number;
+}
+interface GroupSize { park_slug: string; park_name: string; members: number; total_kwp: number; sample_members: number; group_rm_per_kwp: number | null }
+/** The report's park group as the SME sees it: counts and sizes only, never other members' names. */
+export interface Group extends GroupSize {
+  joined: boolean; accepted_offer_id: number | null; my_kwp: number; alone_rm_per_kwp: number; with_me_rm_per_kwp: number;
+  offers: GroupOffer[];
+}
+export interface InstallerGroup extends GroupSize {
+  district: string; sizes_kwp: number[]; my_offer: { rm_per_kwp: number; note: string | null } | null; accepted: number;
+}
+export interface Contact { contact_name: string; contact_phone: string; company?: string }
 
 export class ApiError extends Error {
   constructor(public status: number, message: string) { super(message); }
@@ -194,6 +212,13 @@ export const api = {
   installers: () => request<Installer[]>("/installers"),
   requestQuote: (q: { report_public_id: string; installer_id: number; contact_name: string; contact_phone: string; company?: string; message?: string }) =>
     request<{ id: number }>("/quotes", { method: "POST", body: JSON.stringify(q) }),
+  group: (reportId: string) => request<Group | null>(`/reports/${reportId}/group`),
+  joinGroup: (reportId: string) => request<Group>(`/reports/${reportId}/group/join`, { method: "POST" }),
+  acceptGroupOffer: (reportId: string, offerId: number, c: Contact) =>
+    request<{ id: number }>(`/reports/${reportId}/group/offers/${offerId}/accept`, { method: "POST", body: JSON.stringify(c) }),
+  installerGroups: () => request<InstallerGroup[]>("/installer/groups"),
+  offerGroupPrice: (slug: string, rm_per_kwp: number, note?: string) =>
+    request<InstallerGroup>(`/installer/groups/${slug}/offer`, { method: "PUT", body: JSON.stringify({ rm_per_kwp, note: note || null }) }),
   projects: (reportId: string) => request<Project[]>(`/reports/${reportId}/projects`),
   leads: () => request<Lead[]>("/installer/leads"),
   moveProject: (id: number, status: ProjectStage, note?: string) =>

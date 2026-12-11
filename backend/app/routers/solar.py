@@ -10,11 +10,11 @@ from .. import tariffs
 from ..auth import bill_token_matches, create_bill_token, current_user_optional, require_role
 from ..config import get_settings
 from ..db import get_db
-from ..models import (CLOSED, PROJECT_STEPS, ApiUsage, Bill, Building, Installer, Park, QuoteRequest, Report,
-                      RoofAssessment, User)
-from ..schemas import (BillIn, BillOut, InstallerOut, LayoutIn, LeadOut, MatchOut, ProjectOut, QuoteIn, QuoteOut,
-                       QuoteStatusIn, QuoteUpdateOut, ReportIn, ReportOut)
-from ..services import pathways, policy, projects
+from ..models import (CLOSED, PROJECT_STEPS, ApiUsage, Bill, Building, GroupMember, GroupOffer, Installer, Park,
+                      QuoteRequest, Report, RoofAssessment, User)
+from ..schemas import (BillIn, BillOut, ContactIn, GroupOfferIn, InstallerOut, LayoutIn, LeadOut, MatchOut, ProjectOut,
+                       QuoteIn, QuoteOut, QuoteStatusIn, QuoteUpdateOut, ReportIn, ReportOut)
+from ..services import groups, pathways, policy, projects
 from ..services import roof as roof_service
 from ..services import savings
 from ..services.bill_reader import SUPPORTED_MEDIA, BillReadError, read_bill
@@ -235,6 +235,66 @@ def report_projects(public_id: str, db: Session = Depends(get_db)):
                        updates=[QuoteUpdateOut.model_validate(u) for u in q.updates]) for q in rows]
 
 
+# ---------- park group buying ----------
+@router.get("/reports/{public_id}/group", tags=["groups"])
+def report_group(public_id: str, db: Session = Depends(get_db)):
+    """The report's park group: how many factories joined, the price band together, and installers' offers."""
+    return groups.for_report(db, _report(db, public_id))
+
+
+@router.post("/reports/{public_id}/group/join", tags=["groups"])
+def join_group(public_id: str, db: Session = Depends(get_db)):
+    r = _report(db, public_id)
+    if r.building.park_id is None:
+        raise HTTPException(422, "This roof is not in an industrial park")
+    groups.join(db, r)
+    db.commit()
+    return groups.for_report(db, r)
+
+
+@router.post("/reports/{public_id}/group/offers/{offer_id}/accept", response_model=QuoteOut, tags=["groups"])
+def accept_group_offer(public_id: str, offer_id: int, body: ContactIn, db: Session = Depends(get_db)):
+    """Accepting a group price sends the installer a normal quote request, which then shows in Track my project."""
+    r = _report(db, public_id)
+    me = db.scalar(select(GroupMember).where(GroupMember.report_id == r.id))
+    offer = db.get(GroupOffer, offer_id)
+    if me is None or offer is None or offer.park_id != me.park_id:
+        raise HTTPException(404, "Offer not found for this group")
+    if me.accepted_offer_id is not None:
+        raise HTTPException(409, "You already accepted a group offer")
+    me.accepted_offer_id = offer.id
+    q = QuoteRequest(report_id=r.id, installer_id=offer.installer_id, contact_name=body.contact_name,
+                     contact_phone=body.contact_phone, company=body.company,
+                     message=f"Accepted the {offer.installer.name} group price of RM{offer.rm_per_kwp:,.0f}/kWp",
+                     quoted_kwp=r.recommended_kwp)
+    projects.move(q, "requested")
+    db.add(q)
+    db.commit()
+    db.refresh(q)
+    return q
+
+
+@router.get("/installer/groups", tags=["groups"])
+def my_groups(db: Session = Depends(get_db), user: User = Depends(require_role("installer"))):
+    return groups.for_installer(db, user.installer_id)
+
+
+@router.put("/installer/groups/{slug}/offer", tags=["groups"])
+def offer_group_price(slug: str, body: GroupOfferIn, db: Session = Depends(get_db),
+                      user: User = Depends(require_role("installer"))):
+    park = db.scalar(select(Park).where(Park.slug == slug))
+    if park is None or groups.summary(db, park.id)["members"] < groups.MIN_FOR_INSTALLERS:
+        raise HTTPException(404, "Group not found")
+    offer = db.scalar(select(GroupOffer).where(GroupOffer.park_id == park.id,
+                                               GroupOffer.installer_id == user.installer_id))
+    if offer is None:
+        offer = GroupOffer(park_id=park.id, installer_id=user.installer_id, rm_per_kwp=body.rm_per_kwp)
+        db.add(offer)
+    offer.rm_per_kwp, offer.note = body.rm_per_kwp, (body.note or "").strip() or None
+    db.commit()
+    return next(g for g in groups.for_installer(db, user.installer_id) if g["park_slug"] == slug)
+
+
 @router.get("/installer/leads", response_model=list[LeadOut], tags=["quotes"])
 def my_leads(db: Session = Depends(get_db), user: User = Depends(require_role("installer"))):
     rows = db.scalars(select(QuoteRequest).where(QuoteRequest.installer_id == user.installer_id)
@@ -281,6 +341,7 @@ def dashboard(db: Session = Depends(get_db)):
                         .where(QuoteRequest.status.in_(projects.SIGNED_OR_LATER))).one()
     pipeline_kwp = db.scalar(select(func.coalesce(func.sum(Report.recommended_kwp), 0))
                              .join(QuoteRequest, QuoteRequest.report_id == Report.id)) or 0
+    group_rows = db.execute(select(GroupMember.park_id, GroupMember.kwp)).all()
     parks = []
     for p in db.scalars(select(Park).order_by(Park.name)).all():
         pot = roof_service.park_potential(db, p.id)
@@ -310,6 +371,8 @@ def dashboard(db: Session = Depends(get_db)):
         # Where projects are now: shows where they get stuck, e.g. waiting for ATAP approval.
         "projects_at": [{"key": k, "count": at_step.get(k, 0)} for k in PROJECT_STEPS],
         "projects_closed": at_step.get(CLOSED, 0),
+        "groups": {"factories": len(group_rows), "parks": len({p for p, _ in group_rows}),
+                   "mwp": round(sum(k for _, k in group_rows) / 1000, 3)},
         "pipeline_mwp": round(pipeline_kwp / 1000, 3),
         "signed_mwp": round(signed[1] / 1000, 3),
         "parks": parks,
