@@ -131,6 +131,7 @@ def assumptions() -> dict:
         "capex_tiers_rm_per_kwp": [[None if l == float("inf") else l, r] for l, r in CAPEX_TIERS_RM_PER_KWP],
         "om_rate": OM_RATE,
         "degradation": DEGRADATION,
+        "inverter_replace_year": INVERTER_REPLACE_YEAR,
         "lifetime_years": LIFETIME_YEARS,
         "discount_rate": DISCOUNT_RATE,
         "panel_watt": PANEL_WATT,

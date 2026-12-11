@@ -112,3 +112,17 @@ def test_short_lease_does_not_recommend_paying_for_a_system():
     assert option(c, "buy")["state"] == "stop"
     assert option(c, "loan")["state"] == "stop"
     assert c["best_id"] == "lease"
+
+
+def test_money_back_chart_matches_each_option():
+    owner = run(site={"ownership": "owner"})[1]
+    tenant = run(site={"ownership": "tenant", "landlord_agrees": "yes", "lease_years_left": 12})[1]
+    for id_ in ("buy", "loan", "lease"):
+        o = option(owner, id_)
+        assert len(o["cashflow_rm"]) == 26  # today plus 25 years
+        # The chart's last point is the lifetime figure shown on the option card (lease counts its 20-year term).
+        assert abs(sum(o["cashflow_rm"]) - o["lifetime_rm"]) <= 26
+        t = option(tenant, id_)
+        assert len(t["cashflow_rm"]) == 13  # a tenant's line stops when the lease ends
+        assert abs(sum(t["cashflow_rm"]) - t["lifetime_rm"]) <= 13
+    assert option(owner, "buy")["cashflow_rm"][0] < 0  # cash is paid on day one

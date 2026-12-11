@@ -149,12 +149,14 @@ def _roof_options(tariff_code: str, monthly_kwh: float, profile: str, sun: list[
 def _within_lease(o: dict, flows: list[int], site: dict, debt_after: float = 0.0) -> dict:
     """A tenant only gains while they are still in the building, so stop counting when the lease ends."""
     left = site.get("lease_years_left")
+    o["cashflow_rm"] = list(flows)  # year 0 to 25, drawn as the "money back" chart on the report
     o["counted_years"] = T.LIFETIME_YEARS if o["id"] != "lease" else T.PPA_TERM_YEARS
     if site.get("ownership") != "tenant" or left is None or left >= o["counted_years"]:
         return o
     years = int(left)
     kept = list(flows[:years + 1])
     kept[-1] -= debt_after
+    o["cashflow_rm"] = [round(f) for f in kept]
     o.update(counted_years=years, lifetime_rm=round(sum(kept)), npv_rm=round(savings.npv(kept)))
     if o["payback_years"] is not None and o["payback_years"] > left:
         o["payback_years"] = None

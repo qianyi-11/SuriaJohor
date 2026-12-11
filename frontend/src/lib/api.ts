@@ -57,6 +57,8 @@ export interface Check { id: string; status: CheckStatus; text: string; action: 
 export interface PathOption {
   id: "buy" | "loan" | "lease" | "self_use" | "green_tariff"; state: CheckStatus; upfront_rm: number; year1_rm: number;
   lifetime_rm: number | null; npv_rm: number | null; payback_years: number | null; commit_years: number | null; counted_years?: number | null; checks: Check[];
+  /** Money in and out for year 0 to 25 (reports made before this was added do not have it). */
+  cashflow_rm?: number[];
 }
 export interface Pathways { goal: Goal; options: PathOption[]; best_id: PathOption["id"] | null; why: string }
 export interface Financing {
@@ -71,9 +73,9 @@ export interface Policy {
   confidence: "official" | "reported" | "confirm"; summary: string; key_rules: string[]; source_url: string;
   changes: { date: string; text: string }[];
 }
-export interface Purchase { capex_rm: number; payback_years: number | null; irr_pct: number | null; npv_rm: number; lifetime_net_saving_rm: number }
-export interface Lease { capex_rm: number; yearly_saving_rm: number; term_years: number; term_saving_rm: number }
-export interface Loan { capex_rm: number; monthly_instalment_rm: number; monthly_saving_rm: number; monthly_net_rm: number; loan_years: number; loan_rate_pct: number }
+export interface Purchase { capex_rm: number; payback_years: number | null; irr_pct: number | null; npv_rm: number; lifetime_net_saving_rm: number ; cashflow_rm?: number[] }
+export interface Lease { capex_rm: number; yearly_saving_rm: number; term_years: number; term_saving_rm: number ; cashflow_rm?: number[] }
+export interface Loan { capex_rm: number; monthly_instalment_rm: number; monthly_saving_rm: number; monthly_net_rm: number; loan_years: number; loan_rate_pct: number ; cashflow_rm?: number[] }
 export interface MonthRow { month: number; solar_kwh: number; self_kwh: number; export_kwh: number; saving_rm: number }
 export interface ReportResults {
   feasible: boolean; reason?: string; recommended_kwp: number; panels: number; roof_max_kwp: number;

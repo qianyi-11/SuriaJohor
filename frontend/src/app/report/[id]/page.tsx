@@ -8,10 +8,12 @@ import { ContactForm } from "@/components/ContactForm";
 import { GroupCard } from "@/components/GroupCard";
 import { MapsLink } from "@/components/MapsLink";
 import { ProjectTracker } from "@/components/ProjectTracker";
+import { EsgCard } from "@/components/EsgCard";
+import { MoneyBackChart, type MoneySeries } from "@/components/MoneyBackChart";
 import { Badge, Button, Card, ErrorBox, LinkButton, Spinner, Stat } from "@/components/ui";
 import { api, type Match, type MonthRow, type Project, type Report } from "@/lib/api";
 import { MONTHS, num, rm } from "@/lib/format";
-import { fill, useI18n } from "@/lib/i18n";
+import { fill, useI18n, type TKey } from "@/lib/i18n";
 import { bestGrid, layoutRoof, type LayoutSettings, type Obstacle } from "@/lib/roof";
 import { useSite } from "@/lib/useSite";
 
@@ -92,6 +94,29 @@ function RoofCard({ report }: { report: Report }) {
   );
 }
 
+// Fixed colours per way to pay (checked for colour-blind readers); every line is also named at its end.
+const PAY_COLOR = { buy: "#257de0", loan: "#f47230", lease: "#00b894" } as const;
+const PAY_LABEL = { buy: "mb_cash", loan: "mb_loan", lease: "mb_lease" } as const;
+
+/** The lines for the money-back chart: the pathway options when the report has them, else the older three options. */
+function moneySeries(r: Report["results"], t: (k: TKey) => string): { series: MoneySeries[]; payback: number | null } {
+  const ids = ["buy", "loan", "lease"] as const;
+  const path = r.pathways?.options ?? [];
+  if (path.some((o) => o.cashflow_rm)) {
+    const shown = ids.map((id) => path.find((o) => o.id === id)).filter((o) => o?.cashflow_rm && o.state !== "stop");
+    return {
+      series: shown.map((o) => ({ id: o!.id, label: t(PAY_LABEL[o!.id as keyof typeof PAY_LABEL]), color: PAY_COLOR[o!.id as keyof typeof PAY_COLOR], flows: o!.cashflow_rm! })),
+      payback: shown.find((o) => o!.id === "buy")?.payback_years ?? null,
+    };
+  }
+  const { purchase, loan, lease } = r.options;
+  const old = [["buy", purchase.cashflow_rm], ["loan", loan.cashflow_rm], ["lease", lease.cashflow_rm]] as const;
+  return {
+    series: old.filter(([, f]) => f).map(([id, f]) => ({ id, label: t(PAY_LABEL[id]), color: PAY_COLOR[id], flows: f! })),
+    payback: purchase.cashflow_rm ? purchase.payback_years : null,
+  };
+}
+
 function ReportView() {
   const { t } = useI18n();
   const { id } = useParams<{ id: string }>();
@@ -129,6 +154,7 @@ function ReportView() {
   const shareText = `SuriaJohor solar report${report.inputs.company ? ` for ${report.inputs.company}` : ""}: ${num(r.recommended_kwp, 0)} kWp, save ${rm(r.year1.monthly_saving_rm)}/month, payback ${r.options.purchase.payback_years} years. ${url}`;
   const { purchase, lease, loan } = r.options;
   const a = r.assumptions as Record<string, number> & { as_of: string; sources: { item: string; url: string }[] };
+  const money = moneySeries(r, t);
 
   return (
     <div className="mx-auto max-w-5xl space-y-6 px-4 py-10">
@@ -199,10 +225,20 @@ function ReportView() {
         </div>
       </div>}
 
+      {money.series.length > 0 && <Card>
+        <h2 className="font-semibold">{t("mb_title")}</h2>
+        <p className="mt-1 mb-4 text-sm text-slate-600">{t("mb_intro")}</p>
+        <MoneyBackChart series={money.series} years={a.lifetime_years ?? 25} paybackYear={money.payback} inverterYear={a.inverter_replace_year ?? 12} />
+        <p className="mt-3 text-xs text-slate-500">{fill(t("mb_note"), { deg: num((a.degradation ?? 0.005) * 100, 1), inv: a.inverter_replace_year ?? 12 })}</p>
+      </Card>}
+
       <Card>
         <h2 className="mb-4 font-semibold">{t("rep_monthly")}</h2>
         <MonthlyChart months={r.year1.months} selfLabel={`${t("rep_self")} · ${r.year1.self_consumption_pct}%`} exportLabel={t("rep_export")} />
       </Card>
+
+      <EsgCard solarKwh={r.year1.solar_kwh} solarSharePct={r.year1.solar_fraction_pct} co2PerYear={r.co2_tonnes_per_year}
+        efKgPerKwh={a.grid_ef_kg_per_kwh ?? (r.co2_tonnes_per_year * 1000) / r.year1.solar_kwh} degradation={a.degradation ?? 0.005} years={a.lifetime_years ?? 25} />
 
       <GroupCard reportId={report.public_id} ownCompany={report.inputs.company ?? ""} onAccepted={showTracker} />
 
