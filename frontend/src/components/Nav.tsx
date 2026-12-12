@@ -19,6 +19,7 @@ export default function Nav() {
     { href: "/map", label: t("nav_map") },
     { href: "/policies", label: t("nav_policies") },
     { href: "/installers", label: t("nav_installers") },
+    { href: "/reports", label: t("nav_my_reports") },
     { href: "/dashboard", label: t("nav_dashboard") },
     ...(user?.role === "installer" ? [{ href: "/installer", label: t("nav_leads") }] : []),
   ];

@@ -1,7 +1,7 @@
 "use client";
 import dynamic from "next/dynamic";
 import { useParams } from "next/navigation";
-import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { FinancingCard, PathwaysCard, PolicyNotice } from "@/components/Pathways";
 import { ContactForm } from "@/components/ContactForm";
@@ -14,6 +14,7 @@ import { Badge, Button, Card, ErrorBox, LinkButton, Spinner, Stat } from "@/comp
 import { api, type Match, type MonthRow, type Project, type Report } from "@/lib/api";
 import { MONTHS, num, rm } from "@/lib/format";
 import { fill, useI18n, type TKey } from "@/lib/i18n";
+import { rememberReport } from "@/lib/myReports";
 import { bestGrid, layoutRoof, type LayoutSettings, type Obstacle } from "@/lib/roof";
 import { useSite } from "@/lib/useSite";
 
@@ -144,6 +145,16 @@ function ReportView() {
     window.addEventListener("focus", load);
     return () => { document.removeEventListener("visibilitychange", onShow); window.removeEventListener("focus", load); };
   }, [id, loadProjects]);
+
+  // No login: this browser keeps the report in "My reports" so the SME can come back to it.
+  useEffect(() => { if (report) rememberReport(report.public_id); }, [report]);
+  // Opened from "My reports": go to the trackers once they have loaded.
+  const jumped = useRef(false);
+  useEffect(() => {
+    if (jumped.current || !report || projects.length === 0 || window.location.hash !== "#track") return;
+    jumped.current = true;
+    requestAnimationFrame(() => document.getElementById("track")?.scrollIntoView({ behavior: "smooth" }));
+  }, [report, projects]);
 
   if (error) return <div className="p-8"><ErrorBox message={error} /></div>;
   if (!report) return <div className="p-8"><Spinner label={t("loading")} /></div>;
