@@ -29,6 +29,22 @@ def create_token(user: User) -> str:
     return jwt.encode(payload, s.jwt_secret, algorithm="HS256")
 
 
+def create_bill_token(bill_id: int) -> str:
+    """Proof that the caller is the one who uploaded this bill (works without an account)."""
+    s = get_settings()
+    exp = datetime.now(timezone.utc) + timedelta(hours=s.jwt_expiry_hours)
+    return jwt.encode({"bill": bill_id, "exp": exp}, s.jwt_secret, algorithm="HS256")
+
+
+def bill_token_matches(token: str | None, bill_id: int) -> bool:
+    if not token:
+        return False
+    try:
+        return jwt.decode(token, get_settings().jwt_secret, algorithms=["HS256"]).get("bill") == bill_id
+    except jwt.PyJWTError:
+        return False
+
+
 def current_user_optional(creds: HTTPAuthorizationCredentials | None = Depends(_bearer),
                           db: Session = Depends(get_db)) -> User | None:
     if creds is None:
@@ -36,6 +52,8 @@ def current_user_optional(creds: HTTPAuthorizationCredentials | None = Depends(_
     try:
         payload = jwt.decode(creds.credentials, get_settings().jwt_secret, algorithms=["HS256"])
     except jwt.PyJWTError:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid or expired token")
+    if "sub" not in payload:  # e.g. a bill token is not a login
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid or expired token")
     return db.get(User, int(payload["sub"]))
 

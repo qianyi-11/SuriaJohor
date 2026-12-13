@@ -1,11 +1,25 @@
 "use client";
+import dynamic from "next/dynamic";
 import { useParams } from "next/navigation";
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { Badge, Button, Card, ErrorBox, Spinner, Stat } from "@/components/ui";
-import { api, type Match, type MonthRow, type Report } from "@/lib/api";
+import { FinancingCard, PathwaysCard, PolicyNotice } from "@/components/Pathways";
+import { ContactForm } from "@/components/ContactForm";
+import { GroupCard } from "@/components/GroupCard";
+import { MapsLink } from "@/components/MapsLink";
+import { ProjectTracker } from "@/components/ProjectTracker";
+import { EsgCard } from "@/components/EsgCard";
+import { MoneyBackChart, type MoneySeries } from "@/components/MoneyBackChart";
+import { Badge, Button, Card, ErrorBox, LinkButton, Spinner, Stat } from "@/components/ui";
+import { api, type Match, type MonthRow, type Project, type Report } from "@/lib/api";
 import { MONTHS, num, rm } from "@/lib/format";
-import { useI18n } from "@/lib/i18n";
+import { fill, useI18n, type TKey } from "@/lib/i18n";
+import { rememberReport } from "@/lib/myReports";
+import { bestGrid, layoutRoof, type LayoutSettings, type Obstacle } from "@/lib/roof";
+import { useSite } from "@/lib/useSite";
+
+const RoofScene = dynamic(() => import("@/components/RoofScene"), { ssr: false });
+const NO_OBSTACLES: Obstacle[] = [];
 
 function MonthlyChart({ months, selfLabel, exportLabel }: { months: MonthRow[]; selfLabel: string; exportLabel: string }) {
   const max = Math.max(...months.map((m) => m.solar_kwh), 1);
@@ -35,29 +49,73 @@ function MonthlyChart({ months, selfLabel, exportLabel }: { months: MonthRow[]; 
   );
 }
 
-function QuoteForm({ reportId, installer, onDone }: { reportId: string; installer: Match; onDone: () => void }) {
+/** Track my project: every quote request on this report, moved on by the installer step by step. */
+function ProjectsCard({ projects }: { projects: Project[] }) {
   const { t } = useI18n();
-  const [name, setName] = useState("");
-  const [phone, setPhone] = useState("");
-  const [company, setCompany] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState<string | null>(null);
-  async function send() {
-    setBusy(true); setErr(null);
-    try {
-      await api.requestQuote({ report_public_id: reportId, installer_id: installer.id, contact_name: name, contact_phone: phone, company });
-      onDone();
-    } catch (e) { setErr((e as Error).message); setBusy(false); }
-  }
   return (
-    <div className="mt-3 grid gap-2 md:grid-cols-3">
-      <input className="rounded-lg border border-slate-300 px-3 py-2 text-sm" placeholder={t("q_name")} value={name} onChange={(e) => setName(e.target.value)} />
-      <input className="rounded-lg border border-slate-300 px-3 py-2 text-sm" placeholder={t("q_phone")} value={phone} onChange={(e) => setPhone(e.target.value)} />
-      <input className="rounded-lg border border-slate-300 px-3 py-2 text-sm" placeholder={t("q_company")} value={company} onChange={(e) => setCompany(e.target.value)} />
-      {err && <div className="md:col-span-3"><ErrorBox message={err} /></div>}
-      <Button className="md:col-span-3" onClick={send} disabled={busy || name.length < 2 || phone.length < 7}>{t("q_send")}</Button>
-    </div>
+    <Card className="ring-2 ring-emerald-200">
+      <h2 className="font-semibold">{t("pt_title")}</h2>
+      <p className="mt-1 text-sm text-slate-600">{t("pt_intro")}</p>
+      <div className="mt-4 divide-y divide-slate-100">
+        {projects.map((p) => (
+          <div key={p.id} className="py-4 first:pt-0 last:pb-0">
+            <p className="mb-3 text-sm font-medium">{fill(t("pt_with"), { name: p.installer_name })}</p>
+            <ProjectTracker status={p.status} updates={p.updates} />
+          </div>
+        ))}
+      </div>
+    </Card>
   );
+}
+
+function RoofCard({ report }: { report: Report }) {
+  const { t } = useI18n();
+  const site = useSite(report.building);
+  const saved = report.inputs.layout;
+  const drawn = useMemo(() => {
+    if (!site) return null;
+    const plain: LayoutSettings = { setback_m: 1, walkway_every: 10, obstacles: NO_OBSTACLES, removed: [], target_panels: report.results.panels };
+    const design: LayoutSettings = saved ?? { ...plain, ...bestGrid(site.outline, plain) };
+    return { portrait: design.portrait, layout: layoutRoof(site.outline, report.building.lat, design, site.neighbours) };
+  }, [site, saved, report]);
+  if (!site || !drawn) return null;
+  const { layout, portrait } = drawn;
+  return (
+    <Card className="overflow-hidden p-0!">
+      <div className="h-[380px]">
+        <RoofScene outline={site.outline} origin={site.origin} neighbours={site.neighbours} neighbourHeight={saved?.neighbour_height_m}
+          pitch={saved?.pitch_deg} portrait={portrait} lat={report.building.lat} height={saved?.height_m ?? 9} layout={layout}
+          obstacles={saved?.obstacles ?? NO_OBSTACLES} month={2} hour={10} label={t("ds_title")} />
+      </div>
+      <div className="flex flex-wrap items-center justify-between gap-3 p-4 text-sm">
+        <span className="text-slate-600">{num(layout.panels.length)} {t("roof_panels")}{report.results.shade_loss_pct ? ` · ${num(report.results.shade_loss_pct, 1)}% ${t("ds_shade_loss")}` : ""} · {t("ds_heights")}</span>
+        <LinkButton href={`/design/${report.building.id}?report=${report.public_id}`} variant="dark" className="print:hidden">{t("ds_edit")}</LinkButton>
+      </div>
+    </Card>
+  );
+}
+
+// Fixed colours per way to pay (checked for colour-blind readers); every line is also named at its end.
+const PAY_COLOR = { buy: "#257de0", loan: "#f47230", lease: "#00b894" } as const;
+const PAY_LABEL = { buy: "mb_cash", loan: "mb_loan", lease: "mb_lease" } as const;
+
+/** The lines for the money-back chart: the pathway options when the report has them, else the older three options. */
+function moneySeries(r: Report["results"], t: (k: TKey) => string): { series: MoneySeries[]; payback: number | null } {
+  const ids = ["buy", "loan", "lease"] as const;
+  const path = r.pathways?.options ?? [];
+  if (path.some((o) => o.cashflow_rm)) {
+    const shown = ids.map((id) => path.find((o) => o.id === id)).filter((o) => o?.cashflow_rm && o.state !== "stop");
+    return {
+      series: shown.map((o) => ({ id: o!.id, label: t(PAY_LABEL[o!.id as keyof typeof PAY_LABEL]), color: PAY_COLOR[o!.id as keyof typeof PAY_COLOR], flows: o!.cashflow_rm! })),
+      payback: shown.find((o) => o!.id === "buy")?.payback_years ?? null,
+    };
+  }
+  const { purchase, loan, lease } = r.options;
+  const old = [["buy", purchase.cashflow_rm], ["loan", loan.cashflow_rm], ["lease", lease.cashflow_rm]] as const;
+  return {
+    series: old.filter(([, f]) => f).map(([id, f]) => ({ id, label: t(PAY_LABEL[id]), color: PAY_COLOR[id], flows: f! })),
+    payback: purchase.cashflow_rm ? purchase.payback_years : null,
+  };
 }
 
 function ReportView() {
@@ -69,11 +127,34 @@ function ReportView() {
   const [sent, setSent] = useState<number[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [projects, setProjects] = useState<Project[]>([]);
+
+  const loadProjects = useCallback(() => api.projects(id).then(setProjects).catch(() => {}), [id]);
+  // After a quote request or group-price accept, take the SME up to the tracker that just appeared.
+  const showTracker = useCallback(() => loadProjects().then(() => requestAnimationFrame(() =>
+    document.getElementById("track")?.scrollIntoView({ behavior: "smooth" }))), [loadProjects]);
 
   useEffect(() => {
     api.report(id).then(setReport).catch((e) => setError(e.message));
     api.matches(id).then(setMatches).catch(() => setMatches([]));
-  }, [id]);
+    // Pick up the installer's latest step whenever the SME comes back to this tab.
+    const load = () => loadProjects();
+    load();
+    const onShow = () => { if (document.visibilityState === "visible") load(); };
+    document.addEventListener("visibilitychange", onShow);
+    window.addEventListener("focus", load);
+    return () => { document.removeEventListener("visibilitychange", onShow); window.removeEventListener("focus", load); };
+  }, [id, loadProjects]);
+
+  // No login: this browser keeps the report in "My reports" so the SME can come back to it.
+  useEffect(() => { if (report) rememberReport(report.public_id); }, [report]);
+  // Opened from "My reports": go to the trackers once they have loaded.
+  const jumped = useRef(false);
+  useEffect(() => {
+    if (jumped.current || !report || projects.length === 0 || window.location.hash !== "#track") return;
+    jumped.current = true;
+    requestAnimationFrame(() => document.getElementById("track")?.scrollIntoView({ behavior: "smooth" }));
+  }, [report, projects]);
 
   if (error) return <div className="p-8"><ErrorBox message={error} /></div>;
   if (!report) return <div className="p-8"><Spinner label={t("loading")} /></div>;
@@ -81,9 +162,10 @@ function ReportView() {
   if (!r.feasible) return <div className="p-8"><ErrorBox message={r.reason ?? "Not feasible"} /></div>;
 
   const url = typeof window !== "undefined" ? window.location.href : "";
-  const shareText = `SuriaJohor solar report: ${num(r.recommended_kwp, 0)} kWp, save ${rm(r.year1.monthly_saving_rm)}/month, payback ${r.options.purchase.payback_years} years. ${url}`;
+  const shareText = `SuriaJohor solar report${report.inputs.company ? ` for ${report.inputs.company}` : ""}: ${num(r.recommended_kwp, 0)} kWp, save ${rm(r.year1.monthly_saving_rm)}/month, payback ${r.options.purchase.payback_years} years. ${url}`;
   const { purchase, lease, loan } = r.options;
   const a = r.assumptions as Record<string, number> & { as_of: string; sources: { item: string; url: string }[] };
+  const money = moneySeries(r, t);
 
   return (
     <div className="mx-auto max-w-5xl space-y-6 px-4 py-10">
@@ -91,22 +173,37 @@ function ReportView() {
         <div>
           <p className="text-sm text-slate-500">{report.building.name ?? `${t("roof_unnamed")} #${report.building.id}`} · {r.tariff_label} · {r.profile_label}</p>
           <h1 className="text-2xl font-semibold">{t("new_title")}</h1>
+          {report.inputs.company && <p className="text-lg font-medium break-words">{report.inputs.company}</p>}
+          <MapsLink building={report.building} />
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2 print:hidden">
           <a href={`https://wa.me/?text=${encodeURIComponent(shareText)}`} target="_blank" rel="noreferrer"
             className="rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-500">{t("rep_share")}</a>
+          <Button variant="dark" onClick={() => window.print()}>{t("rep_pdf")}</Button>
           <Button variant="ghost" onClick={() => { navigator.clipboard.writeText(url); setCopied(true); }}>{copied ? "✓" : t("rep_copy")}</Button>
         </div>
       </div>
 
       <Card className="grid grid-cols-2 gap-6 md:grid-cols-4">
-        <Stat value={`${num(r.recommended_kwp, 0)} kWp`} label={`${t("rep_recommended")} · ${num(r.panels)} ${t("roof_panels")}`} />
+        <Stat value={`${num(r.recommended_kwp, 0)} kWp`} label={`${report.inputs.layout ? t("rep_design") : t("rep_recommended")} · ${num(r.panels)} ${t("roof_panels")}`} />
         <Stat value={rm(r.year1.monthly_saving_rm)} label={`${t("rep_saving")} · ${num(r.year1.bill_reduction_pct, 0)}% ${t("rep_bill_cut")}`} accent />
         <Stat value={`${purchase.payback_years ?? "–"} ${t("rep_years")}`} label={t("rep_payback")} />
         <Stat value={num(r.co2_tonnes_per_year, 0)} label={t("rep_co2")} />
       </Card>
 
-      <div>
+      {report.inputs.design_reduced_from && (
+        <p role="status" className="rounded-xl bg-amber-50 p-3 text-sm text-amber-950 ring-1 ring-amber-300">{t("rep_reduced")} {num(report.inputs.design_reduced_from)} → {num(r.panels)} {t("roof_panels")}</p>
+      )}
+      {r.atap_limit && r.limited_by === "atap" && (
+        <p className="text-sm text-slate-600">{t("rep_limited")} {num(r.atap_limit.max_kwp, 0)} kWp{r.atap_limit.max_demand_source === "estimated" ? ` (${t("ds_estimated")})` : ""}. {t("rep_roof_fits")} {num(r.roof_max_kwp, 0)} kWp.</p>
+      )}
+      {projects.length > 0 && <div id="track" className="scroll-mt-20"><ProjectsCard projects={projects} /></div>}
+      {report.building.footprint && r.pathways && <RoofCard report={report} />}
+      {r.pathways && <PathwaysCard data={r.pathways} />}
+      {r.financing && <FinancingCard data={r.financing} reportId={report.public_id} />}
+      {r.pathways && <PolicyNotice updates={report.policy_updates} />}
+
+      {!r.pathways && <div>
         <h2 className="mb-3 text-lg font-semibold">{t("rep_options")}</h2>
         <div className="grid gap-4 md:grid-cols-3">
           <Card>
@@ -137,14 +234,26 @@ function ReportView() {
             </dl>
           </Card>
         </div>
-      </div>
+      </div>}
+
+      {money.series.length > 0 && <Card>
+        <h2 className="font-semibold">{t("mb_title")}</h2>
+        <p className="mt-1 mb-4 text-sm text-slate-600">{t("mb_intro")}</p>
+        <MoneyBackChart series={money.series} years={a.lifetime_years ?? 25} paybackYear={money.payback} inverterYear={a.inverter_replace_year ?? 12} />
+        <p className="mt-3 text-xs text-slate-500">{fill(t("mb_note"), { deg: num((a.degradation ?? 0.005) * 100, 1), inv: a.inverter_replace_year ?? 12 })}</p>
+      </Card>}
 
       <Card>
         <h2 className="mb-4 font-semibold">{t("rep_monthly")}</h2>
         <MonthlyChart months={r.year1.months} selfLabel={`${t("rep_self")} · ${r.year1.self_consumption_pct}%`} exportLabel={t("rep_export")} />
       </Card>
 
-      <Card>
+      <EsgCard solarKwh={r.year1.solar_kwh} solarSharePct={r.year1.solar_fraction_pct} co2PerYear={r.co2_tonnes_per_year}
+        efKgPerKwh={a.grid_ef_kg_per_kwh ?? (r.co2_tonnes_per_year * 1000) / r.year1.solar_kwh} degradation={a.degradation ?? 0.005} years={a.lifetime_years ?? 25} />
+
+      <GroupCard reportId={report.public_id} ownCompany={report.inputs.company ?? ""} onAccepted={showTracker} />
+
+      <Card className="print:hidden">
         <h2 className="font-semibold">{t("rep_installers")}</h2>
         <div className="mt-3 divide-y divide-slate-100">
           {matches.length === 0 && <p className="text-sm text-slate-500">—</p>}
@@ -154,20 +263,25 @@ function ReportView() {
                 <span className="font-medium">{m.name}</span>
                 {m.seda_registered && <Badge tone="green">{t("seda_badge")}</Badge>}
                 {m.is_sample && <Badge tone="amber">{t("sample_badge")}</Badge>}
-                <span className="text-sm text-slate-500">★ {m.rating.toFixed(1)}</span>
+                {m.rating > 0 && <span className="text-sm text-slate-500">★ {m.rating.toFixed(1)}</span>}
                 <span className="ml-auto text-sm font-semibold text-slate-700">{m.match_score}% match</span>
               </div>
               <p className="mt-1 text-sm text-slate-600">{m.match_reasons.join(" · ")}</p>
+              {m.description && <p className="mt-1 text-xs text-slate-500">{m.description}</p>}
               {sent.includes(m.id) ? (
-                <p className="mt-2 text-sm font-medium text-emerald-600">✓ {t("rep_quote_sent")}</p>
+                <p className="mt-2 text-sm font-medium text-emerald-600">✓ {t("rep_quote_sent")} · <a href="#track" className="underline hover:text-emerald-800">{t("rep_track")}</a></p>
               ) : open === m.id ? (
-                <QuoteForm reportId={report.public_id} installer={m} onDone={() => { setSent([...sent, m.id]); setOpen(null); }} />
+                <ContactForm ownCompany={report.inputs.company ?? ""} label={t("q_send")} onSend={async (c) => {
+                  await api.requestQuote({ report_public_id: report.public_id, installer_id: m.id, ...c });
+                  setSent([...sent, m.id]); setOpen(null); showTracker();
+                }} />
               ) : (
                 <Button variant="ghost" className="mt-2" onClick={() => setOpen(m.id)}>{t("rep_quote")}</Button>
               )}
             </div>
           ))}
         </div>
+        {matches.length > 0 && <p className="mt-2 text-xs text-slate-500">{t("q_demo_note")}</p>}
       </Card>
 
       <details className="rounded-2xl border border-slate-200 bg-white p-5 text-sm">
@@ -175,8 +289,8 @@ function ReportView() {
         <ul className="mt-3 list-disc space-y-1 pl-5 text-slate-600">
           <li>Roof: {r.roof_method === "google_solar" ? "Google Solar API roof scan" : "estimated from building outline (65% usable), confirmed on site by the installer"}; up to {num(r.roof_max_kwp)} kWp.</li>
           <li>Solar yield: PVGIS v5.3 for this location, 10° tilt, 14% system losses.</li>
-          <li>Solar used on site saves the full tariff (energy + capacity + network + AFA {a.afa_rm_kwh} RM/kWh) plus the {(a.kwtbb_rate * 100).toFixed(1)}% KWTBB levy.</li>
-          <li>Surplus exported under Solar ATAP is credited at an average SMP of RM{a.smp_rm_kwh}/kWh, same month only.</li>
+          <li>Solar used on site saves the full tariff: energy + capacity + network plus the {(a.kwtbb_rate * 100).toFixed(1)}% KWTBB levy on them, and AFA {a.afa_rm_kwh} RM/kWh.</li>
+          <li>Surplus exported under Solar ATAP is credited at an average SMP of RM{a.smp_rm_kwh}/kWh (2026 average, 7am–7pm), against the energy charge only, same month only, for the first 10 years.</li>
           <li>System sized for at least 70% self-use. Cost {rm(purchase.capex_rm)} ({rm(purchase.capex_rm / r.recommended_kwp)}/kWp), O&amp;M {(a.om_rate * 100).toFixed(0)}%/yr, {(a.degradation * 100).toFixed(1)}%/yr panel degradation, inverter replacement in year 12.</li>
           <li>Lease: {(a.ppa_discount * 100).toFixed(0)}% discount on the solar value for {a.ppa_term_years} years. Loan: {(a.loan_rate * 100).toFixed(1)}% over {a.loan_years} years.</li>
           <li>Tariffs as of {a.as_of}. Indicative — installers confirm with a site visit and a firm quote.</li>

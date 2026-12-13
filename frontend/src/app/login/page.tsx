@@ -50,7 +50,7 @@ export default function LoginPage() {
               <button key={d.email} onClick={() => setEmail(d.email)} className="rounded-lg bg-slate-100 px-3 py-1.5 text-sm hover:bg-slate-200">{d.role}</button>
             ))}
           </div>
-          <p className="mt-2 text-xs text-slate-500">Demo password: see backend/.env.example (SEED_DEMO_PASSWORD).</p>
+          <p className="mt-2 text-xs text-slate-500">{t("login_pw_hint")}</p>
         </div>
       </Card>
     </div>

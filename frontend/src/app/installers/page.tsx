@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { Badge, Card, ErrorBox, Spinner } from "@/components/ui";
 import { api, type Installer } from "@/lib/api";
 import { num } from "@/lib/format";
-import { useI18n } from "@/lib/i18n";
+import { fill, useI18n } from "@/lib/i18n";
 
 export default function InstallersPage() {
   const { t } = useI18n();
@@ -25,14 +25,19 @@ export default function InstallersPage() {
                 {i.is_sample && <Badge tone="amber">{t("sample_badge")}</Badge>}
               </div>
               <p className="mt-1 text-sm text-slate-600">{i.description}</p>
-              <p className="mt-3 text-sm text-slate-500">
-                ★ {i.rating.toFixed(1)} · {i.projects_completed} projects · {num(i.installed_kwp)} kWp · {num(i.min_kwp)}–{num(i.max_kwp)} kWp
-              </p>
-              <p className="text-sm text-slate-500">Serves: {i.service_districts.join(", ")}</p>
+              <div className="mt-3 space-y-0.5 text-sm text-slate-500">
+                <p>{fill(t("inst_office"), { d: i.district })}</p>
+                {i.projects_completed > 0 && <p>{i.installed_kwp > 0
+                  ? fill(t("inst_jobs_kwp"), { n: i.projects_completed, kwp: num(i.installed_kwp) })
+                  : fill(t("inst_jobs"), { n: i.projects_completed })}</p>}
+                {i.max_kwp < 100000 && <p>{fill(t("inst_size"), { min: num(i.min_kwp), max: num(i.max_kwp) })}</p>}
+                {i.rating > 0 && <p>★ {i.rating.toFixed(1)}</p>}
+              </div>
             </Card>
           ))}
         </div>
       )}
+      <p className="text-xs text-slate-500">{t("inst_sources")}</p>
     </div>
   );
 }
