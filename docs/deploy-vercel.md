@@ -14,6 +14,9 @@ Supabase holds the database. See `supabase-setup.md` for creating Supabase and c
 **Add New → Project → the SuriaJohor repo.**
 - **Root Directory:** `backend`. Vercel detects FastAPI from `requirements.txt` and starts `app/main.py`.
 - **Python:** 3.12, set by `backend/.python-version`.
+- **Region:** Tokyo (`hnd1`), set by `backend/vercel.json`. It matches the Supabase project
+  (`ap-northeast-1`, Tokyo), so each database question doesn't cross the Pacific. If you ever move
+  Supabase, change this to match (Singapore is `sin1`).
 - **Environment Variables:**
 
 | Name | Value |
