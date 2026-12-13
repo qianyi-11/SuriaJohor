@@ -101,7 +101,7 @@ def _roof_options(tariff_code: str, monthly_kwh: float, profile: str, sun: list[
     out = []
 
     buy = results["options"]["purchase"]
-    out.append(_within_lease({"id": "buy", "policy_ids": ["atap", "tariff"], "upfront_rm": buy["capex_rm"],
+    out.append(_within_lease({"id": "buy", "policy_ids": ["atap", "gita", "tariff"], "upfront_rm": buy["capex_rm"],
                 "year1_rm": round(y1["saving_rm"] - buy["capex_rm"] * T.OM_RATE),
                 "lifetime_rm": buy["lifetime_net_saving_rm"], "npv_rm": buy["npv_rm"],
                 "payback_years": buy["payback_years"], "commit_years": None,
@@ -135,8 +135,11 @@ def _roof_options(tariff_code: str, monthly_kwh: float, profile: str, sun: list[
     # Self-use only: same roof, no export credit, and not tied to the ATAP entry rules.
     y_self = savings.first_year(tariff_code, kwp, sun, monthly_kwh, profile, shade, export=False)
     solo = savings.purchase_case(kwp, y_self)
-    rules = _check("rules", "todo", "We could not confirm the latest self-consumption rules on size and batteries.",
-                   "Check the latest Energy Commission guideline.", "Installer", "selco")
+    if kwp / T.DC_AC_RATIO >= 1000:
+        rules = _check("rules", "todo", "At 1 MW and above, self-use solar needs a battery of at least 1 hour, "
+                       "and extra government charges apply.", "Ask the installer to price the battery.", "Installer", "selco")
+    else:
+        rules = _check("rules", "ok", "Self-use solar has no size limit for businesses below 1 MW.", policy_id="selco")
     out.append(_within_lease({"id": "self_use", "policy_ids": ["selco", "tariff"], "upfront_rm": solo["capex_rm"],
                 "year1_rm": round(y_self["saving_rm"] - solo["capex_rm"] * T.OM_RATE),
                 "lifetime_rm": solo["lifetime_net_saving_rm"], "npv_rm": solo["npv_rm"],

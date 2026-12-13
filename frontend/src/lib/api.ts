@@ -4,7 +4,7 @@ import type { Obstacle } from "./roof";
 export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
 export type Role = "sme" | "installer" | "gov";
-export type TariffCode = "LV_GENERAL" | "LV_TOU" | "MV_GENERAL";
+export type TariffCode = "LV_GENERAL" | "LV_TOU" | "MV_GENERAL" | "MV_TOU";
 export type Profile = "office_hours" | "two_shift" | "continuous";
 
 export interface User { id: number; email: string; name: string; role: Role; installer_id: number | null }
@@ -127,7 +127,6 @@ export interface Dashboard {
   groups: { factories: number; parks: number; mwp: number };
   parks: ParkPotential[];
   tariff_mix: Record<string, number>;
-  api_usage: { google_solar_today: number; google_solar_daily_cap: number; google_configured: boolean; claude_configured: boolean; claude_today: number; claude_daily_cap: number };
 }
 
 /** How a roof ranks in its park, and the business roofs within reach_km of it. */

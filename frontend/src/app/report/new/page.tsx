@@ -13,6 +13,7 @@ const TARIFFS: { code: TariffCode; label: string }[] = [
   { code: "LV_GENERAL", label: "Low Voltage General" },
   { code: "LV_TOU", label: "Low Voltage Time-of-Use" },
   { code: "MV_GENERAL", label: "Medium Voltage General" },
+  { code: "MV_TOU", label: "Medium Voltage Time-of-Use" },
 ];
 const PROFILES: { code: Profile; label: string }[] = [
   { code: "office_hours", label: "1 shift (Mon–Fri, 8am–6pm)" },

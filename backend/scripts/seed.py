@@ -125,8 +125,8 @@ def demo_activity(db, n: int) -> None:
         if roof.max_kwp < 10:
             continue
         kwh = round(roof.max_annual_kwh / 12 * rng.uniform(0.6, 2.5), -2)
-        tariff = rng.choice(["LV_GENERAL", "LV_GENERAL", "LV_TOU", "MV_GENERAL"])
-        md = round(kwh / (30 * 24 * 0.55)) if tariff == "MV_GENERAL" else None
+        tariff = rng.choice(["LV_GENERAL", "LV_GENERAL", "LV_TOU", "MV_GENERAL", "MV_TOU"])
+        md = round(kwh / (30 * 24 * 0.55)) if tariff.startswith("MV") else None
         bill = Bill(method="demo", tariff_code=tariff, monthly_kwh=kwh, max_demand_kw=md, extracted={"demo": True})
         db.add(bill)
         db.commit()

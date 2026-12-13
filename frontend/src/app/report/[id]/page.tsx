@@ -287,8 +287,8 @@ function ReportView() {
         <ul className="mt-3 list-disc space-y-1 pl-5 text-slate-600">
           <li>Roof: {r.roof_method === "google_solar" ? "Google Solar API roof scan" : "estimated from building outline (65% usable), confirmed on site by the installer"}; up to {num(r.roof_max_kwp)} kWp.</li>
           <li>Solar yield: PVGIS v5.3 for this location, 10° tilt, 14% system losses.</li>
-          <li>Solar used on site saves the full tariff (energy + capacity + network + AFA {a.afa_rm_kwh} RM/kWh) plus the {(a.kwtbb_rate * 100).toFixed(1)}% KWTBB levy.</li>
-          <li>Surplus exported under Solar ATAP is credited at an average SMP of RM{a.smp_rm_kwh}/kWh, same month only, for the first 10 years.</li>
+          <li>Solar used on site saves the full tariff: energy + capacity + network plus the {(a.kwtbb_rate * 100).toFixed(1)}% KWTBB levy on them, and AFA {a.afa_rm_kwh} RM/kWh.</li>
+          <li>Surplus exported under Solar ATAP is credited at an average SMP of RM{a.smp_rm_kwh}/kWh (2026 average, 7am–7pm), against the energy charge only, same month only, for the first 10 years.</li>
           <li>System sized for at least 70% self-use. Cost {rm(purchase.capex_rm)} ({rm(purchase.capex_rm / r.recommended_kwp)}/kWp), O&amp;M {(a.om_rate * 100).toFixed(0)}%/yr, {(a.degradation * 100).toFixed(1)}%/yr panel degradation, inverter replacement in year 12.</li>
           <li>Lease: {(a.ppa_discount * 100).toFixed(0)}% discount on the solar value for {a.ppa_term_years} years. Loan: {(a.loan_rate * 100).toFixed(1)}% over {a.loan_years} years.</li>
           <li>Tariffs as of {a.as_of}. Indicative — installers confirm with a site visit and a firm quote.</li>

@@ -3,7 +3,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-TariffCode = Literal["LV_GENERAL", "LV_TOU", "MV_GENERAL"]
+TariffCode = Literal["LV_GENERAL", "LV_TOU", "MV_GENERAL", "MV_TOU"]
 Profile = Literal["office_hours", "two_shift", "continuous"]
 
 

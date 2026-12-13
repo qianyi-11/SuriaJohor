@@ -22,7 +22,7 @@ BILL_SCHEMA = {
         "is_tnb_bill": {"type": "boolean", "description": "True if this is a Malaysian TNB electricity bill"},
         "tariff_code": {
             "type": "string",
-            "enum": ["LV_GENERAL", "LV_TOU", "MV_GENERAL", "DOMESTIC", "UNKNOWN"],
+            "enum": ["LV_GENERAL", "LV_TOU", "MV_GENERAL", "MV_TOU", "DOMESTIC", "UNKNOWN"],
             "description": "Tariff category on the bill",
         },
         "billing_period": {"type": "string", "description": "Billing period as printed, e.g. '6 Jul - 31 Jul 2026'"},
@@ -47,7 +47,8 @@ SYSTEM = (
     "You read Malaysian TNB electricity bills for a solar sizing tool. Extract the fields exactly as "
     "printed. Use 0 for numbers that are not shown, and say what was unclear in notes. Map the tariff: "
     "'Bukan Domestik Am Voltan Rendah' or 'Low Voltage General' -> LV_GENERAL; a low-voltage bill with "
-    "peak/off-peak kWh -> LV_TOU; 'Voltan Sederhana' or 'Medium Voltage' -> MV_GENERAL; 'Domestik' -> "
+    "peak/off-peak kWh -> LV_TOU; 'Voltan Sederhana' or 'Medium Voltage' with peak/off-peak kWh -> "
+    "MV_TOU; other 'Voltan Sederhana' or 'Medium Voltage' -> MV_GENERAL; 'Domestik' -> "
     "DOMESTIC. Never output account numbers, names or addresses."
 )
 

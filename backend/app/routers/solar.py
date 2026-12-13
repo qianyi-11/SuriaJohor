@@ -18,7 +18,7 @@ from ..services import groups, pathways, policy, projects
 from ..services import roof as roof_service
 from ..services import savings
 from ..services.bill_reader import SUPPORTED_MEDIA, BillReadError, read_bill
-from ..services.usage_guard import QuotaExceeded, consume, used_today
+from ..services.usage_guard import QuotaExceeded, consume
 
 router = APIRouter()
 MAX_UPLOAD_BYTES = 8 * 1024 * 1024
@@ -350,15 +350,6 @@ def dashboard(db: Session = Depends(get_db)):
         parks.append({"slug": p.slug, "name": p.name, "district": p.district, "lat": p.lat, "lng": p.lng,
                       "reports": n_reports, **pot})
     tariff_mix = dict(db.execute(select(Bill.tariff_code, func.count(Bill.id)).group_by(Bill.tariff_code)).all())
-    s = get_settings()
-    usage = {
-        "google_solar_today": used_today(db, "google_solar_building_insights"),
-        "google_solar_daily_cap": s.google_solar_daily_cap,
-        "google_configured": bool(s.google_maps_api_key),
-        "claude_configured": bool(s.anthropic_api_key),
-        "claude_today": used_today(db, "claude_bill_reading"),
-        "claude_daily_cap": s.claude_daily_cap,
-    }
     return {
         # What has happened on SuriaJohor so far, from roof to signed project.
         "steps": [
@@ -377,7 +368,6 @@ def dashboard(db: Session = Depends(get_db)):
         "signed_mwp": round(signed[1] / 1000, 3),
         "parks": parks,
         "tariff_mix": tariff_mix,
-        "api_usage": usage,
     }
 
 
