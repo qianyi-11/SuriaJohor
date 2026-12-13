@@ -3,7 +3,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-TariffCode = Literal["LV_GENERAL", "LV_TOU", "MV_GENERAL"]
+TariffCode = Literal["LV_GENERAL", "LV_TOU", "MV_GENERAL", "MV_TOU"]
 Profile = Literal["office_hours", "two_shift", "continuous"]
 
 
@@ -73,9 +73,9 @@ class LocateIn(BaseModel):
 
 
 class SearchHit(BaseModel):
-    """One answer to a map search. kind: roof (a name we know), place (from OpenStreetMap) or point (coordinates or a link)."""
+    """One answer to a map search. kind: park, roof (a name we know), place (from OpenStreetMap) or point (coordinates or a link)."""
 
-    kind: Literal["roof", "place", "point"]
+    kind: Literal["park", "roof", "place", "point"]
     label: str
     lat: float
     lng: float

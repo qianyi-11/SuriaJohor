@@ -1,17 +1,20 @@
 "use client";
 import dynamic from "next/dynamic";
 import { useParams } from "next/navigation";
-import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { FinancingCard, PathwaysCard, PolicyNotice } from "@/components/Pathways";
 import { ContactForm } from "@/components/ContactForm";
 import { GroupCard } from "@/components/GroupCard";
 import { MapsLink } from "@/components/MapsLink";
 import { ProjectTracker } from "@/components/ProjectTracker";
+import { EsgCard } from "@/components/EsgCard";
+import { MoneyBackChart, type MoneySeries } from "@/components/MoneyBackChart";
 import { Badge, Button, Card, ErrorBox, LinkButton, Spinner, Stat } from "@/components/ui";
 import { api, type Match, type MonthRow, type Project, type Report } from "@/lib/api";
 import { MONTHS, num, rm } from "@/lib/format";
-import { fill, useI18n } from "@/lib/i18n";
+import { fill, useI18n, type TKey } from "@/lib/i18n";
+import { rememberReport } from "@/lib/myReports";
 import { bestGrid, layoutRoof, type LayoutSettings, type Obstacle } from "@/lib/roof";
 import { useSite } from "@/lib/useSite";
 
@@ -92,6 +95,29 @@ function RoofCard({ report }: { report: Report }) {
   );
 }
 
+// Fixed colours per way to pay (checked for colour-blind readers); every line is also named at its end.
+const PAY_COLOR = { buy: "#257de0", loan: "#f47230", lease: "#00b894" } as const;
+const PAY_LABEL = { buy: "mb_cash", loan: "mb_loan", lease: "mb_lease" } as const;
+
+/** The lines for the money-back chart: the pathway options when the report has them, else the older three options. */
+function moneySeries(r: Report["results"], t: (k: TKey) => string): { series: MoneySeries[]; payback: number | null } {
+  const ids = ["buy", "loan", "lease"] as const;
+  const path = r.pathways?.options ?? [];
+  if (path.some((o) => o.cashflow_rm)) {
+    const shown = ids.map((id) => path.find((o) => o.id === id)).filter((o) => o?.cashflow_rm && o.state !== "stop");
+    return {
+      series: shown.map((o) => ({ id: o!.id, label: t(PAY_LABEL[o!.id as keyof typeof PAY_LABEL]), color: PAY_COLOR[o!.id as keyof typeof PAY_COLOR], flows: o!.cashflow_rm! })),
+      payback: shown.find((o) => o!.id === "buy")?.payback_years ?? null,
+    };
+  }
+  const { purchase, loan, lease } = r.options;
+  const old = [["buy", purchase.cashflow_rm], ["loan", loan.cashflow_rm], ["lease", lease.cashflow_rm]] as const;
+  return {
+    series: old.filter(([, f]) => f).map(([id, f]) => ({ id, label: t(PAY_LABEL[id]), color: PAY_COLOR[id], flows: f! })),
+    payback: purchase.cashflow_rm ? purchase.payback_years : null,
+  };
+}
+
 function ReportView() {
   const { t } = useI18n();
   const { id } = useParams<{ id: string }>();
@@ -120,6 +146,16 @@ function ReportView() {
     return () => { document.removeEventListener("visibilitychange", onShow); window.removeEventListener("focus", load); };
   }, [id, loadProjects]);
 
+  // No login: this browser keeps the report in "My reports" so the SME can come back to it.
+  useEffect(() => { if (report) rememberReport(report.public_id); }, [report]);
+  // Opened from "My reports": go to the trackers once they have loaded.
+  const jumped = useRef(false);
+  useEffect(() => {
+    if (jumped.current || !report || projects.length === 0 || window.location.hash !== "#track") return;
+    jumped.current = true;
+    requestAnimationFrame(() => document.getElementById("track")?.scrollIntoView({ behavior: "smooth" }));
+  }, [report, projects]);
+
   if (error) return <div className="p-8"><ErrorBox message={error} /></div>;
   if (!report) return <div className="p-8"><Spinner label={t("loading")} /></div>;
   const r = report.results;
@@ -129,6 +165,7 @@ function ReportView() {
   const shareText = `SuriaJohor solar report${report.inputs.company ? ` for ${report.inputs.company}` : ""}: ${num(r.recommended_kwp, 0)} kWp, save ${rm(r.year1.monthly_saving_rm)}/month, payback ${r.options.purchase.payback_years} years. ${url}`;
   const { purchase, lease, loan } = r.options;
   const a = r.assumptions as Record<string, number> & { as_of: string; sources: { item: string; url: string }[] };
+  const money = moneySeries(r, t);
 
   return (
     <div className="mx-auto max-w-5xl space-y-6 px-4 py-10">
@@ -199,10 +236,20 @@ function ReportView() {
         </div>
       </div>}
 
+      {money.series.length > 0 && <Card>
+        <h2 className="font-semibold">{t("mb_title")}</h2>
+        <p className="mt-1 mb-4 text-sm text-slate-600">{t("mb_intro")}</p>
+        <MoneyBackChart series={money.series} years={a.lifetime_years ?? 25} paybackYear={money.payback} inverterYear={a.inverter_replace_year ?? 12} />
+        <p className="mt-3 text-xs text-slate-500">{fill(t("mb_note"), { deg: num((a.degradation ?? 0.005) * 100, 1), inv: a.inverter_replace_year ?? 12 })}</p>
+      </Card>}
+
       <Card>
         <h2 className="mb-4 font-semibold">{t("rep_monthly")}</h2>
         <MonthlyChart months={r.year1.months} selfLabel={`${t("rep_self")} · ${r.year1.self_consumption_pct}%`} exportLabel={t("rep_export")} />
       </Card>
+
+      <EsgCard solarKwh={r.year1.solar_kwh} solarSharePct={r.year1.solar_fraction_pct} co2PerYear={r.co2_tonnes_per_year}
+        efKgPerKwh={a.grid_ef_kg_per_kwh ?? (r.co2_tonnes_per_year * 1000) / r.year1.solar_kwh} degradation={a.degradation ?? 0.005} years={a.lifetime_years ?? 25} />
 
       <GroupCard reportId={report.public_id} ownCompany={report.inputs.company ?? ""} onAccepted={showTracker} />
 
@@ -216,10 +263,11 @@ function ReportView() {
                 <span className="font-medium">{m.name}</span>
                 {m.seda_registered && <Badge tone="green">{t("seda_badge")}</Badge>}
                 {m.is_sample && <Badge tone="amber">{t("sample_badge")}</Badge>}
-                <span className="text-sm text-slate-500">★ {m.rating.toFixed(1)}</span>
+                {m.rating > 0 && <span className="text-sm text-slate-500">★ {m.rating.toFixed(1)}</span>}
                 <span className="ml-auto text-sm font-semibold text-slate-700">{m.match_score}% match</span>
               </div>
               <p className="mt-1 text-sm text-slate-600">{m.match_reasons.join(" · ")}</p>
+              {m.description && <p className="mt-1 text-xs text-slate-500">{m.description}</p>}
               {sent.includes(m.id) ? (
                 <p className="mt-2 text-sm font-medium text-emerald-600">✓ {t("rep_quote_sent")} · <a href="#track" className="underline hover:text-emerald-800">{t("rep_track")}</a></p>
               ) : open === m.id ? (
@@ -233,6 +281,7 @@ function ReportView() {
             </div>
           ))}
         </div>
+        {matches.length > 0 && <p className="mt-2 text-xs text-slate-500">{t("q_demo_note")}</p>}
       </Card>
 
       <details className="rounded-2xl border border-slate-200 bg-white p-5 text-sm">
@@ -240,8 +289,8 @@ function ReportView() {
         <ul className="mt-3 list-disc space-y-1 pl-5 text-slate-600">
           <li>Roof: {r.roof_method === "google_solar" ? "Google Solar API roof scan" : "estimated from building outline (65% usable), confirmed on site by the installer"}; up to {num(r.roof_max_kwp)} kWp.</li>
           <li>Solar yield: PVGIS v5.3 for this location, 10° tilt, 14% system losses.</li>
-          <li>Solar used on site saves the full tariff (energy + capacity + network + AFA {a.afa_rm_kwh} RM/kWh) plus the {(a.kwtbb_rate * 100).toFixed(1)}% KWTBB levy.</li>
-          <li>Surplus exported under Solar ATAP is credited at an average SMP of RM{a.smp_rm_kwh}/kWh, same month only, for the first 10 years.</li>
+          <li>Solar used on site saves the full tariff: energy + capacity + network plus the {(a.kwtbb_rate * 100).toFixed(1)}% KWTBB levy on them, and AFA {a.afa_rm_kwh} RM/kWh.</li>
+          <li>Surplus exported under Solar ATAP is credited at an average SMP of RM{a.smp_rm_kwh}/kWh (2026 average, 7am–7pm), against the energy charge only, same month only, for the first 10 years.</li>
           <li>System sized for at least 70% self-use. Cost {rm(purchase.capex_rm)} ({rm(purchase.capex_rm / r.recommended_kwp)}/kWp), O&amp;M {(a.om_rate * 100).toFixed(0)}%/yr, {(a.degradation * 100).toFixed(1)}%/yr panel degradation, inverter replacement in year 12.</li>
           <li>Lease: {(a.ppa_discount * 100).toFixed(0)}% discount on the solar value for {a.ppa_term_years} years. Loan: {(a.loan_rate * 100).toFixed(1)}% over {a.loan_years} years.</li>
           <li>Tariffs as of {a.as_of}. Indicative — installers confirm with a site visit and a firm quote.</li>

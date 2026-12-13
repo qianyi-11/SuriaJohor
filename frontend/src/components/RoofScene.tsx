@@ -4,6 +4,8 @@ import { useEffect, useImperativeHandle, useRef, type Ref } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 
+import { useI18n } from "@/lib/i18n";
+import { useTouch } from "@/lib/useTouch";
 import { DEFAULT_NEIGHBOUR_HEIGHT, inside, panelType, roofRise, rotate, sunAt, wallAngle, type Layout, type Obstacle, type Pt } from "@/lib/roof";
 import { GROUND_COLOR, GROUND_M, makeBuilding, makeGround, makeLabel, makeSky, makeTextures, makeThing } from "@/lib/scenery";
 
@@ -40,6 +42,8 @@ export interface SceneProps {
   onSelect?: (index: number | null) => void;
   onMove?: (index: number, x: number, y: number) => void;
   label: string;
+  /** The how-to-move line in the corner; off where the page shows it elsewhere. */
+  showHint?: boolean;
 }
 
 function clear(group: THREE.Group) {
@@ -107,8 +111,24 @@ class World {
     this.scene.add(far, this.ground, this.site, this.panels, this.things, this.marks, this.spots, this.box, this.fill, this.sun, this.sun.target);
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.maxPolarAngle = Math.PI / 2.08;
-    this.controls.addEventListener("change", this.draw);
+    // Like a web map: drag moves the view across the ground, right-drag (or Ctrl/Shift-drag) turns it,
+    // on a phone one finger moves and two fingers turn and zoom.
+    this.controls.mouseButtons = { LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE };
+    this.controls.touches = { ONE: THREE.TOUCH.PAN, TWO: THREE.TOUCH.DOLLY_ROTATE };
+    this.controls.screenSpacePanning = false;
+    this.controls.addEventListener("change", this.keepNear);
   }
+
+  /** Don't let the view wander off so far that the building is lost. */
+  keepNear = () => {
+    const t = this.controls.target, max = this.radius * 4 + 60, d = Math.hypot(t.x, t.z);
+    if (d > max) {
+      const k = max / d - 1, dx = t.x * k, dz = t.z * k;
+      t.x += dx; t.z += dz;
+      this.camera.position.x += dx; this.camera.position.z += dz;
+    }
+    this.draw();
+  };
 
   /** Draw once on the next frame; nothing runs while the view is still. */
   draw = () => {
@@ -187,7 +207,9 @@ function spotsInBox(spots: Layout["free"], angle: number, a: Pt, b: Pt): string[
 
 export default function RoofScene(props: SceneProps) {
   const { outline, origin, neighbours, neighbourHeight = DEFAULT_NEIGHBOUR_HEIGHT, lat, height, pitch = 0, portrait = false, layout, obstacles, selected,
-    month, hour, showShade, showSizes, mode = "look", measure, handle, label } = props;
+    month, hour, showShade, showSizes, mode = "look", measure, handle, label, showHint = true } = props;
+  const { t } = useI18n();
+  const touch = useTouch();
   const host = useRef<HTMLDivElement>(null);
   const world = useRef<World | null>(null);
   const latest = useRef(props);
@@ -266,7 +288,7 @@ export default function RoofScene(props: SceneProps) {
       if (thing != null) { w.controls.enabled = false; p.onSelect?.(thing); }
       if (down.brush) {
         brush();
-        // A drag that starts on the roof paints, even from a gap between panels. Off the roof, it turns the view.
+        // A drag that starts on the roof paints, even from a gap between panels. Off the roof, it moves the view.
         const at = roofPoint();
         if (down.brush.size || (at && inside(at, p.outline))) { w.controls.enabled = false; down.painting = true; }
       }
@@ -500,5 +522,14 @@ export default function RoofScene(props: SceneProps) {
     w.draw();
   }, [lat, month, hour, outline]);
 
-  return <div ref={host} role="img" aria-label={label} className="h-full w-full" style={{ cursor: mode === "look" ? "grab" : "crosshair" }} />;
+  return (
+    <div className="relative h-full w-full">
+      <div ref={host} role="img" aria-label={label} className="h-full w-full" style={{ cursor: mode === "look" ? "grab" : "crosshair" }} />
+      {mode === "look" && showHint && (
+        <p className="pointer-events-none absolute bottom-3 left-3 rounded-md bg-slate-900/70 px-2 py-1 text-xs text-white print:hidden">
+          {t(touch ? "ds_hint_look_touch" : "ds_hint_look")}
+        </p>
+      )}
+    </div>
+  );
 }

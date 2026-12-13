@@ -87,12 +87,31 @@ def _places(q: str) -> tuple[tuple[str, float, float], ...]:
     return tuple((d.get("display_name", ""), float(d["lat"]), float(d["lon"])) for d in rows)
 
 
+# OpenStreetMap writes some road names in short form, e.g. "Persiaran SAC" for Senai Airport City.
+SHORT_NAMES = {"senai airport city": "sac"}
+# Named public buildings inside the parks. They are listed after factories, never hidden.
+PUBLIC_WORDS = ("balai polis", "masjid", "surau", "stadium", "sekolah", "terminal bas", "pasar", "kompleks",
+                "menara", "hospital", "klinik", "gereja", "kuil", "dewan", "majlis", "balai bomba", "police")
+
+
 def places(q: str) -> list[tuple[str, float, float]]:
     """Up to six places in Johor matching the words, or none if the search service can't be reached."""
+    q = q.strip().lower()
     try:
-        return list(_places(q.strip().lower()))
+        rows = list(_places(q))
+        short = q
+        for long_name, short_name in SHORT_NAMES.items():
+            short = short.replace(long_name, short_name)
+        if short != q:
+            rows += [r for r in _places(short) if r not in rows]
+        return rows
     except (httpx.HTTPError, ValueError, KeyError):
         return []
+
+
+def is_public(name: str | None) -> bool:
+    n = (name or "").lower()
+    return any(w in n for w in PUBLIC_WORDS)
 
 
 def _metres(lat: float, lng: float, ring: list[list[float]]) -> list[tuple[float, float]]:
@@ -135,4 +154,5 @@ def named(db: Session, q: str, limit: int = 8) -> list[Building]:
     """Roofs whose name contains the words, homes and storage tanks left out."""
     like = "%" + q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
     rows = db.scalars(select(Building).where(Building.name.ilike(like, escape="\\")).order_by(Building.name).limit(limit * 3))
-    return [b for b in rows if not roof_service.not_a_business(b.source_ref, b.footprint)][:limit]
+    rows = [b for b in rows if not roof_service.not_a_business(b.source_ref, b.footprint)][:limit]
+    return sorted(rows, key=lambda b: is_public(b.name))  # stable: factories first, then public buildings

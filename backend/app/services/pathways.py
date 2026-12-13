@@ -83,6 +83,12 @@ def _rooftop_checks(site: dict, limit: dict, kwp: float) -> list[dict]:
     return out
 
 
+def _gita() -> dict:
+    """Owners can claim GITA; the deadline is the strongest reason to act this month."""
+    return _check("gita", "ok", "Tax allowance (GITA): claim 60% of the cost against tax if you pay for it by 31 Dec 2026.",
+                  "From 2027, solar on its own is proposed to lose this. Ask your accountant.", "You", "gita")
+
+
 def _cash_check(capex: int, budget: float | None) -> dict:
     if budget is None:
         return _check("money", "todo", f"You need RM{capex:,} in cash.", "Confirm your cash budget.", "You")
@@ -101,11 +107,11 @@ def _roof_options(tariff_code: str, monthly_kwh: float, profile: str, sun: list[
     out = []
 
     buy = results["options"]["purchase"]
-    out.append(_within_lease({"id": "buy", "policy_ids": ["atap", "tariff"], "upfront_rm": buy["capex_rm"],
+    out.append(_within_lease({"id": "buy", "policy_ids": ["atap", "gita", "tariff"], "upfront_rm": buy["capex_rm"],
                 "year1_rm": round(y1["saving_rm"] - buy["capex_rm"] * T.OM_RATE),
                 "lifetime_rm": buy["lifetime_net_saving_rm"], "npv_rm": buy["npv_rm"],
                 "payback_years": buy["payback_years"], "commit_years": None,
-                "checks": roof + _property_checks(site, buy["payback_years"]) + [_cash_check(buy["capex_rm"], budget)]}, buy["cashflow_rm"], site))
+                "checks": roof + _property_checks(site, buy["payback_years"]) + [_cash_check(buy["capex_rm"], budget), _gita()]}, buy["cashflow_rm"], site))
 
     self_funding = results["loan_terms"]["self_funding_years"]
     years = self_funding or T.LOAN_TERMS[-1]
@@ -118,10 +124,10 @@ def _roof_options(tariff_code: str, monthly_kwh: float, profile: str, sun: list[
                        "Check that your cash flow can carry this, or draw a smaller system.", "You")
     bank = _check("bank", "todo", "A bank must approve the loan.", "Prepare the document list below.", "Bank", "green_loan")
     owed = max(years - int(years if site.get("lease_years_left") is None else site["lease_years_left"]), 0) * 12 * loan["monthly_instalment_rm"]
-    out.append(_within_lease({"id": "loan", "policy_ids": ["atap", "tariff", "green_loan"], "upfront_rm": 0,
+    out.append(_within_lease({"id": "loan", "policy_ids": ["atap", "gita", "tariff", "green_loan"], "upfront_rm": 0,
                 "year1_rm": loan["monthly_net_rm"] * 12, "lifetime_rm": loan["lifetime_net_saving_rm"],
                 "npv_rm": loan["npv_rm"], "payback_years": None, "commit_years": years,
-                "checks": roof + _property_checks(site, years) + [money, bank]}, loan["cashflow_rm"], site, owed))
+                "checks": roof + _property_checks(site, years) + [money, bank, _gita()]}, loan["cashflow_rm"], site, owed))
 
     lease = results["options"]["lease"]
     contract = _check("contract", "todo", f"You sign for about {lease['term_years']} years.",
@@ -135,8 +141,11 @@ def _roof_options(tariff_code: str, monthly_kwh: float, profile: str, sun: list[
     # Self-use only: same roof, no export credit, and not tied to the ATAP entry rules.
     y_self = savings.first_year(tariff_code, kwp, sun, monthly_kwh, profile, shade, export=False)
     solo = savings.purchase_case(kwp, y_self)
-    rules = _check("rules", "todo", "We could not confirm the latest self-consumption rules on size and batteries.",
-                   "Check the latest Energy Commission guideline.", "Installer", "selco")
+    if kwp / T.DC_AC_RATIO >= 1000:
+        rules = _check("rules", "todo", "At 1 MW and above, self-use solar needs a battery of at least 1 hour, "
+                       "and extra government charges apply.", "Ask the installer to price the battery.", "Installer", "selco")
+    else:
+        rules = _check("rules", "ok", "Self-use solar has no size limit for businesses below 1 MW.", policy_id="selco")
     out.append(_within_lease({"id": "self_use", "policy_ids": ["selco", "tariff"], "upfront_rm": solo["capex_rm"],
                 "year1_rm": round(y_self["saving_rm"] - solo["capex_rm"] * T.OM_RATE),
                 "lifetime_rm": solo["lifetime_net_saving_rm"], "npv_rm": solo["npv_rm"],
@@ -149,12 +158,14 @@ def _roof_options(tariff_code: str, monthly_kwh: float, profile: str, sun: list[
 def _within_lease(o: dict, flows: list[int], site: dict, debt_after: float = 0.0) -> dict:
     """A tenant only gains while they are still in the building, so stop counting when the lease ends."""
     left = site.get("lease_years_left")
+    o["cashflow_rm"] = list(flows)  # year 0 to 25, drawn as the "money back" chart on the report
     o["counted_years"] = T.LIFETIME_YEARS if o["id"] != "lease" else T.PPA_TERM_YEARS
     if site.get("ownership") != "tenant" or left is None or left >= o["counted_years"]:
         return o
     years = int(left)
     kept = list(flows[:years + 1])
     kept[-1] -= debt_after
+    o["cashflow_rm"] = [round(f) for f in kept]
     o.update(counted_years=years, lifetime_rm=round(sum(kept)), npv_rm=round(savings.npv(kept)))
     if o["payback_years"] is not None and o["payback_years"] > left:
         o["payback_years"] = None
