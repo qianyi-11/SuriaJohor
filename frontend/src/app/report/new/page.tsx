@@ -13,6 +13,7 @@ const TARIFFS: { code: TariffCode; label: string }[] = [
   { code: "LV_GENERAL", label: "Low Voltage General" },
   { code: "LV_TOU", label: "Low Voltage Time-of-Use" },
   { code: "MV_GENERAL", label: "Medium Voltage General" },
+  { code: "MV_TOU", label: "Medium Voltage Time-of-Use" },
 ];
 const PROFILES: { code: Profile; label: string }[] = [
   { code: "office_hours", label: "1 shift (Mon–Fri, 8am–6pm)" },
@@ -128,7 +129,7 @@ function NewReport() {
         <label className="flex cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-slate-300 p-6 text-center hover:border-amber-400">
           <span className="text-3xl">📄</span>
           <span className="text-sm font-medium">{t("bill_upload")}</span>
-          <span className="text-xs text-slate-500">JPG · PNG · PDF · max 8 MB</span>
+          <span className="text-xs text-slate-500">JPG · PNG · PDF · max 4 MB</span>
           <input type="file" accept="image/*,application/pdf" className="hidden" disabled={reading}
             onChange={(e) => e.target.files?.[0] && onFile(e.target.files[0])} />
         </label>

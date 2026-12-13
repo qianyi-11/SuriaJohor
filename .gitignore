@@ -18,3 +18,4 @@ node_modules/
 # Editor / OS
 .DS_Store
 Thumbs.db
+backend/backups/
