@@ -196,10 +196,11 @@ NEXT_DOOR = {
 
 @router.get("/reports/{public_id}/matches", response_model=list[MatchOut], tags=["installers"])
 def match_installers(public_id: str, db: Session = Depends(get_db)):
-    """Rank installers for this project from facts we can source:
-    - office nearby (45% same district, 30% next-door district, 15% elsewhere in Johor),
-    - SEDA registration (30%),
-    - named Johor factory jobs (up to 25%, more for bigger proven jobs; 1 MWp+ gets most).
+    """Rank installers for this project from facts we can source (100 points):
+    - office nearby: 40 same district, 30 next-door district, 10 elsewhere in Johor;
+    - proven Johor factory work: up to 30, full marks at 1 MWp or more of named jobs;
+    - SEDA registered: 20;
+    - right size: 10 if its named jobs are at least this big, or its published size range fits.
     Installers whose published size range does not fit are left out."""
     r = _report(db, public_id)
     park = db.get(Park, r.building.park_id) if r.building.park_id else None
@@ -217,8 +218,13 @@ def match_installers(public_id: str, db: Session = Depends(get_db)):
         if i.projects_completed:
             jobs = f"{i.projects_completed} named Johor factory job" + ("s" if i.projects_completed > 1 else "")
             reasons.append(jobs + (f", {i.installed_kwp:,.0f} kWp" if i.installed_kwp else ""))
-        track = max(0.3, min(math.log10(i.installed_kwp + 1) / 4.6, 1.0)) if i.projects_completed else 0.0
-        score = (0.45 if local else 0.30 if near else 0.15) + (0.30 if i.seda_registered else 0) + 0.25 * track
+        proven = max(0.3, min(i.installed_kwp / 1000, 1.0)) if i.projects_completed else 0.0
+        right_size = i.installed_kwp >= kwp or i.max_kwp < 100_000
+        if right_size:
+            reasons.append("Has done jobs this size" if i.installed_kwp >= kwp else
+                           f"Takes {i.min_kwp:,.0f}-{i.max_kwp:,.0f} kWp systems")
+        score = ((0.40 if local else 0.30 if near else 0.10) + 0.30 * proven
+                 + (0.20 if i.seda_registered else 0) + (0.10 if right_size else 0))
         out.append(MatchOut(**InstallerOut.model_validate(i).model_dump(), match_score=round(score * 100),
                             match_reasons=reasons))
     out.sort(key=lambda m: m.match_score, reverse=True)

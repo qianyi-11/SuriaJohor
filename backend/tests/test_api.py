@@ -364,5 +364,5 @@ def test_only_real_installers_are_matched_and_local_ones_rank_first(client):
         db.add(Installer(id=4, name="Too Small Co", district="Kulai", is_sample=False, max_kwp=5))
         db.commit()
     m = client.get(f"/reports/{small_report(client, 21)}/matches").json()
-    assert [(i["name"], i["match_score"]) for i in m] == [("JB Co", 85), ("Local Co", 75)]
+    assert [(i["name"], i["match_score"]) for i in m] == [("JB Co", 90), ("Local Co", 70)]
     assert [i["name"] for i in client.get("/installers").json()] == ["JB Co", "Local Co", "Too Small Co"]
