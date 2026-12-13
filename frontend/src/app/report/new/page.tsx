@@ -13,6 +13,7 @@ const TARIFFS: { code: TariffCode; label: string }[] = [
   { code: "LV_GENERAL", label: "Low Voltage General" },
   { code: "LV_TOU", label: "Low Voltage Time-of-Use" },
   { code: "MV_GENERAL", label: "Medium Voltage General" },
+  { code: "MV_TOU", label: "Medium Voltage Time-of-Use" },
 ];
 const PROFILES: { code: Profile; label: string }[] = [
   { code: "office_hours", label: "1 shift (Mon–Fri, 8am–6pm)" },
@@ -21,8 +22,8 @@ const PROFILES: { code: Profile; label: string }[] = [
 ];
 
 const GOALS: { code: Goal; key: TKey }[] = [
-  { code: "save_most", key: "goal_save" }, { code: "no_upfront", key: "goal_upfront" }, { code: "green_fast", key: "goal_green" },
-];
+  { code: "save_most", key: "goal_save" }, { code: "no_upfront", key: "goal_upfront" },
+];  // "green_fast" is no longer offered: factory solar is sized to the factory's own use, not to fill the roof.
 const NO_ANSWERS: SiteAnswers = {
   ownership: null, landlord_agrees: null, lease_years_left: null, multi_tenant: null, own_generator: null,
   existing_scheme: null, cash_budget_rm: null, goal: "save_most",
@@ -128,7 +129,7 @@ function NewReport() {
         <label className="flex cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-slate-300 p-6 text-center hover:border-amber-400">
           <span className="text-3xl">📄</span>
           <span className="text-sm font-medium">{t("bill_upload")}</span>
-          <span className="text-xs text-slate-500">JPG · PNG · PDF · max 8 MB</span>
+          <span className="text-xs text-slate-500">JPG · PNG · PDF · max 4 MB</span>
           <input type="file" accept="image/*,application/pdf" className="hidden" disabled={reading}
             onChange={(e) => e.target.files?.[0] && onFile(e.target.files[0])} />
         </label>

@@ -3,7 +3,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-TariffCode = Literal["LV_GENERAL", "LV_TOU", "MV_GENERAL"]
+TariffCode = Literal["LV_GENERAL", "LV_TOU", "MV_GENERAL", "MV_TOU"]
 Profile = Literal["office_hours", "two_shift", "continuous"]
 
 
@@ -73,9 +73,9 @@ class LocateIn(BaseModel):
 
 
 class SearchHit(BaseModel):
-    """One answer to a map search. kind: roof (a name we know), place (from OpenStreetMap) or point (coordinates or a link)."""
+    """One answer to a map search. kind: park, roof (a name we know), place (from OpenStreetMap) or point (coordinates or a link)."""
 
-    kind: Literal["roof", "place", "point"]
+    kind: Literal["park", "roof", "place", "point"]
     label: str
     lat: float
     lng: float
@@ -208,6 +208,16 @@ class QuoteIn(BaseModel):
     message: str | None = Field(default=None, max_length=2000)
 
 
+ProjectStage = Literal["requested", "site_survey", "proposal", "signed", "atap_submitted", "atap_approved",
+                       "installing", "switched_on", "closed"]
+
+
+class QuoteUpdateOut(Orm):
+    stage: str
+    note: str | None
+    created_at: datetime
+
+
 class QuoteOut(Orm):
     id: int
     installer_id: int
@@ -218,6 +228,7 @@ class QuoteOut(Orm):
     status: str
     quoted_kwp: float | None
     created_at: datetime
+    updates: list[QuoteUpdateOut]
 
 
 class LeadOut(QuoteOut):
@@ -228,6 +239,28 @@ class LeadOut(QuoteOut):
     park_name: str | None
 
 
+class ProjectOut(BaseModel):
+    """What the SME sees on their report: no contact details, only the installer and the steps."""
+
+    id: int
+    installer_name: str
+    status: str
+    created_at: datetime
+    updates: list[QuoteUpdateOut]
+
+
 class QuoteStatusIn(BaseModel):
-    status: Literal["new", "contacted", "quoted", "won", "lost"]
+    status: ProjectStage
+    note: str | None = Field(default=None, max_length=300)
     quoted_kwp: float | None = Field(default=None, gt=0)
+
+
+class ContactIn(BaseModel):
+    contact_name: str = Field(min_length=2, max_length=120)
+    contact_phone: str = Field(min_length=7, max_length=30)
+    company: str | None = Field(default=None, max_length=200)
+
+
+class GroupOfferIn(BaseModel):
+    rm_per_kwp: float = Field(ge=1000, le=5000)
+    note: str | None = Field(default=None, max_length=300)

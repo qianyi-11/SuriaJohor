@@ -3,16 +3,17 @@ import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { Fragment, useEffect, useState } from "react";
 
-import { Badge, Card, ErrorBox, Spinner, Stat } from "@/components/ui";
+import { STAGE_LABEL } from "@/components/ProjectTracker";
+import { Card, ErrorBox, Spinner, Stat } from "@/components/ui";
 import { api, type Dashboard, type StepKey } from "@/lib/api";
 import { num, rm } from "@/lib/format";
-import { useI18n, type TKey } from "@/lib/i18n";
+import { fill, useI18n, type TKey } from "@/lib/i18n";
 
 const ParkMap = dynamic(() => import("@/components/ParkMap"), { ssr: false });
 
-const TARIFF_LABEL: Record<string, string> = { LV_GENERAL: "LV General", LV_TOU: "LV Time-of-Use", MV_GENERAL: "MV General" };
+const TARIFF_LABEL: Record<string, string> = { LV_GENERAL: "LV General", LV_TOU: "LV Time-of-Use", MV_GENERAL: "MV General", MV_TOU: "MV Time-of-Use" };
 const STEP: Record<StepKey, TKey> = {
-  roofs: "step_roofs", reports: "step_reports", quote_requests: "step_quote_requests", quotes_sent: "step_quotes_sent", won: "step_won",
+  roofs: "step_roofs", reports: "step_reports", quote_requests: "step_quote_requests", signed: "step_signed", switched_on: "step_switched_on",
 };
 
 /** Johor's untapped solar on real roofs, park by park, and what has happened on SuriaJohor. */
@@ -29,6 +30,8 @@ export default function DashboardPage() {
   const sum = (k: "untapped_mwp" | "saving_rm_per_year" | "co2_tonnes_per_year" | "existing_solar") => parks.reduce((s, p) => s + p[k], 0);
   const top = Math.max(...parks.map((p) => p.untapped_mwp), 0.1);
   const mixTotal = Object.values(d.tariff_mix).reduce((a, b) => a + b, 0) || 1;
+  // The busiest step between signing and switch-on is where projects queue up, e.g. waiting for ATAP approval.
+  const nowTop = Math.max(...d.projects_at.slice(3, 7).map((s) => s.count), 0);
   const open = (slug: string) => router.push(`/map?park=${encodeURIComponent(slug)}`);
 
   return (
@@ -65,7 +68,7 @@ export default function DashboardPage() {
                     <div className="h-2.5 rounded-full bg-amber-500" style={{ width: `${Math.max((p.untapped_mwp / top) * 100, 2)}%` }} />
                   </div>
                   <p className="mt-1 text-xs tabular-nums text-slate-500">
-                    {num(p.roofs)} {t("park_roofs")} · {rm(p.saving_rm_per_year / 1e6, 1)}m / yr · {num(p.co2_tonnes_per_year)} t CO₂ · {num(p.reports)} {t("dash_reports")}
+                    {num(p.roofs)} {t("park_roofs")} · {rm(p.saving_rm_per_year / 1e6, 1)}m / yr · {num(p.co2_tonnes_per_year)} t CO₂ · {num(p.reports)} {t(p.reports === 1 ? "dash_report" : "dash_reports")}
                     {p.existing_solar > 0 && ` · ${num(p.existing_solar)} ☀`}
                   </p>
                 </button>
@@ -90,42 +93,31 @@ export default function DashboardPage() {
           ))}
         </div>
         <p className="mt-3 text-sm text-slate-600">
-          <b className="tabular-nums">{num(d.pipeline_mwp, 2)}</b> {t("dash_pipeline")} · <b className="tabular-nums">{num(d.won_mwp, 2)}</b> {t("dash_won")}
+          <b className="tabular-nums">{num(d.pipeline_mwp, 2)}</b> {t("dash_pipeline")} · <b className="tabular-nums">{num(d.signed_mwp, 2)}</b> {t("dash_signed")}
         </p>
+        <h3 className="mt-6 text-sm font-semibold">{t("dash_now")}</h3>
+        <p className="text-xs text-slate-500">{t("dash_now_help")}</p>
+        <ol className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-8">
+          {d.projects_at.map((s, i) => (
+            <li key={s.key} className={`rounded-lg px-3 py-2 ring-1 ${i >= 3 && i < 7 && s.count === nowTop && nowTop > 0 ? "bg-amber-50 ring-amber-300" : "bg-white ring-slate-200"}`}>
+              <p className="text-lg font-semibold tabular-nums">{num(s.count)}</p>
+              <p className="text-[11px] leading-tight text-slate-600">{t(STAGE_LABEL[s.key])}</p>
+            </li>
+          ))}
+        </ol>
+        {d.groups.factories > 0 && <p className="mt-4 text-sm text-slate-700">🤝 {fill(t("dash_groups"), { f: fill(t(d.groups.factories === 1 ? "n_factory" : "n_factories"), { n: d.groups.factories }), p: fill(t(d.groups.parks === 1 ? "n_park" : "n_parks"), { n: d.groups.parks }), mwp: num(d.groups.mwp, 2) })}</p>}
+        {d.projects_closed > 0 && <p className="mt-2 text-xs text-slate-500">{fill(t("dash_closed"), { n: d.projects_closed })}</p>}
         <p className="mt-1 text-xs text-slate-500">{t("dash_sample")}</p>
       </Card>
 
-      <div className="grid gap-6 md:grid-cols-2">
-        <Card>
-          <h2 className="mb-3 font-semibold">{t("dash_mix")}</h2>
-          <div className="space-y-2 text-sm">
-            {Object.entries(d.tariff_mix).map(([k, v]) => (
-              <div key={k} className="flex justify-between"><span>{TARIFF_LABEL[k] ?? k}</span><span className="tabular-nums text-slate-600">{Math.round((v / mixTotal) * 100)}%</span></div>
-            ))}
-          </div>
-        </Card>
-        <Card>
-          <h2 className="mb-3 font-semibold">{t("dash_guard")}</h2>
-          <div className="space-y-2 text-sm">
-            <div className="flex items-center justify-between">
-              <span>Google Solar API today</span>
-              <span className="tabular-nums">{d.api_usage.google_solar_today} / {d.api_usage.google_solar_daily_cap}</span>
-            </div>
-            <div className="h-2 rounded-full bg-slate-100">
-              <div className="h-2 rounded-full bg-emerald-500" style={{ width: `${(d.api_usage.google_solar_today / d.api_usage.google_solar_daily_cap) * 100}%` }} />
-            </div>
-            <div className="flex items-center justify-between">
-              <span>Claude bill reading today</span>
-              <span className="tabular-nums">{d.api_usage.claude_today} / {d.api_usage.claude_daily_cap}</span>
-            </div>
-            <div className="flex gap-2 pt-1">
-              <Badge tone={d.api_usage.google_configured ? "green" : "slate"}>Google {d.api_usage.google_configured ? "on" : "off"}</Badge>
-              <Badge tone={d.api_usage.claude_configured ? "green" : "slate"}>Claude {d.api_usage.claude_configured ? "on" : "demo"}</Badge>
-            </div>
-            <p className="text-xs text-slate-500">Hard daily stop below Google&apos;s free allowance; each roof is scanned once and cached.</p>
-          </div>
-        </Card>
-      </div>
+      <Card>
+        <h2 className="mb-3 font-semibold">{t("dash_mix")}</h2>
+        <div className="space-y-2 text-sm">
+          {Object.entries(d.tariff_mix).map(([k, v]) => (
+            <div key={k} className="flex justify-between"><span>{TARIFF_LABEL[k] ?? k}</span><span className="tabular-nums text-slate-600">{Math.round((v / mixTotal) * 100)}%</span></div>
+          ))}
+        </div>
+      </Card>
     </div>
   );
 }

@@ -10,17 +10,18 @@ from .. import tariffs
 from ..auth import bill_token_matches, create_bill_token, current_user_optional, require_role
 from ..config import get_settings
 from ..db import get_db
-from ..models import ApiUsage, Bill, Building, Installer, Park, QuoteRequest, Report, RoofAssessment, User
-from ..schemas import (BillIn, BillOut, InstallerOut, LayoutIn, LeadOut, MatchOut, QuoteIn, QuoteOut,
-                       QuoteStatusIn, ReportIn, ReportOut)
-from ..services import pathways, policy
+from ..models import (CLOSED, PROJECT_STEPS, ApiUsage, Bill, Building, GroupMember, GroupOffer, Installer, Park,
+                      QuoteRequest, Report, RoofAssessment, User)
+from ..schemas import (BillIn, BillOut, ContactIn, GroupOfferIn, InstallerOut, LayoutIn, LeadOut, MatchOut, ProjectOut,
+                       QuoteIn, QuoteOut, QuoteStatusIn, QuoteUpdateOut, ReportIn, ReportOut)
+from ..services import groups, pathways, policy, projects
 from ..services import roof as roof_service
 from ..services import savings
 from ..services.bill_reader import SUPPORTED_MEDIA, BillReadError, read_bill
-from ..services.usage_guard import QuotaExceeded, consume, used_today
+from ..services.usage_guard import QuotaExceeded, consume
 
 router = APIRouter()
-MAX_UPLOAD_BYTES = 8 * 1024 * 1024
+MAX_UPLOAD_BYTES = 4 * 1024 * 1024  # Vercel refuses requests above 4.5 MB
 
 
 # ---------- bills ----------
@@ -54,7 +55,7 @@ def read_bill_upload(file: UploadFile = File(...), db: Session = Depends(get_db)
         raise HTTPException(422, "Upload a photo (JPG or PNG) or a PDF.")
     content = file.file.read(MAX_UPLOAD_BYTES + 1)
     if len(content) > MAX_UPLOAD_BYTES:
-        raise HTTPException(413, "File too large (max 8 MB)")
+        raise HTTPException(413, "File too large (max 4 MB)")
     s = get_settings()
     if s.anthropic_api_key:
         try:
@@ -180,29 +181,50 @@ def list_policies():
 # ---------- installers ----------
 @router.get("/installers", response_model=list[InstallerOut], tags=["installers"])
 def list_installers(db: Session = Depends(get_db)):
-    return db.scalars(select(Installer).order_by(Installer.rating.desc())).all()
+    # Sample installers stay in the database for old demo quotes, but are no longer offered.
+    return db.scalars(select(Installer).where(Installer.is_sample.is_(False)).order_by(Installer.name)).all()
+
+
+# Johor districts that share a border, for "is the installer's office nearby?".
+NEXT_DOOR = {
+    "Johor Bahru": ("Kulai", "Kota Tinggi", "Pontian"),
+    "Kulai": ("Johor Bahru", "Kota Tinggi", "Pontian", "Kluang"),
+    "Batu Pahat": ("Kluang", "Muar", "Pontian"),
+    "Kluang": ("Kulai", "Batu Pahat", "Kota Tinggi", "Mersing", "Segamat", "Muar", "Pontian"),
+}
 
 
 @router.get("/reports/{public_id}/matches", response_model=list[MatchOut], tags=["installers"])
 def match_installers(public_id: str, db: Session = Depends(get_db)):
-    """Rank installers for this project: area served, system size, track record, SEDA status."""
+    """Rank installers for this project from facts we can source (100 points):
+    - office nearby: 40 same district, 30 next-door district, 10 elsewhere in Johor;
+    - proven Johor factory work: up to 30, full marks at 1 MWp or more of named jobs;
+    - SEDA registered: 20;
+    - right size: 10 if its named jobs are at least this big, or its published size range fits.
+    Installers whose published size range does not fit are left out."""
     r = _report(db, public_id)
     park = db.get(Park, r.building.park_id) if r.building.park_id else None
     district = park.district if park else "Johor Bahru"
     kwp = r.recommended_kwp
     out = []
-    for i in db.scalars(select(Installer)).all():
+    for i in db.scalars(select(Installer).where(Installer.is_sample.is_(False))).all():
         if not (i.min_kwp <= kwp <= i.max_kwp):
             continue
-        reasons = []
-        local = district in i.service_districts
-        if local:
-            reasons.append(f"Serves {district}")
+        local = i.district == district
+        near = district in NEXT_DOOR.get(i.district, ())
+        reasons = [f"Johor office in {i.district}" + (" (your district)" if local else " (next door)" if near else "")]
         if i.seda_registered:
             reasons.append("SEDA registered PV service provider")
-        reasons.append(f"{i.projects_completed} projects, {i.installed_kwp:,.0f} kWp installed")
-        score = (0.35 * (i.rating / 5) + 0.25 * (1 if local else 0.3)
-                 + 0.25 * min(math.log10(i.projects_completed + 1) / 2.5, 1) + 0.15 * (1 if i.seda_registered else 0))
+        if i.projects_completed:
+            jobs = f"{i.projects_completed} named Johor factory job" + ("s" if i.projects_completed > 1 else "")
+            reasons.append(jobs + (f", {i.installed_kwp:,.0f} kWp" if i.installed_kwp else ""))
+        proven = max(0.3, min(i.installed_kwp / 1000, 1.0)) if i.projects_completed else 0.0
+        right_size = i.installed_kwp >= kwp or i.max_kwp < 100_000
+        if right_size:
+            reasons.append("Has done jobs this size" if i.installed_kwp >= kwp else
+                           f"Takes {i.min_kwp:,.0f}-{i.max_kwp:,.0f} kWp systems")
+        score = ((0.40 if local else 0.30 if near else 0.10) + 0.30 * proven
+                 + (0.20 if i.seda_registered else 0) + (0.10 if right_size else 0))
         out.append(MatchOut(**InstallerOut.model_validate(i).model_dump(), match_score=round(score * 100),
                             match_reasons=reasons))
     out.sort(key=lambda m: m.match_score, reverse=True)
@@ -217,17 +239,89 @@ def request_quote(body: QuoteIn, db: Session = Depends(get_db)):
         raise HTTPException(404, "Installer not found")
     q = QuoteRequest(report_id=r.id, installer_id=body.installer_id, contact_name=body.contact_name,
                      contact_phone=body.contact_phone, company=body.company, message=body.message)
+    projects.move(q, "requested")
     db.add(q)
     db.commit()
     db.refresh(q)
     return q
 
 
+@router.get("/reports/{public_id}/projects", response_model=list[ProjectOut], tags=["quotes"])
+def report_projects(public_id: str, db: Session = Depends(get_db)):
+    """Track my project: where each quote request on this report has got to, as the installer updates it."""
+    r = _report(db, public_id)
+    rows = db.scalars(select(QuoteRequest).where(QuoteRequest.report_id == r.id).order_by(QuoteRequest.id)
+                      .options(selectinload(QuoteRequest.installer), selectinload(QuoteRequest.updates))).all()
+    return [ProjectOut(id=q.id, installer_name=q.installer.name, status=q.status, created_at=q.created_at,
+                       updates=[QuoteUpdateOut.model_validate(u) for u in q.updates]) for q in rows]
+
+
+# ---------- park group buying ----------
+@router.get("/reports/{public_id}/group", tags=["groups"])
+def report_group(public_id: str, db: Session = Depends(get_db)):
+    """The report's park group: how many factories joined, the price band together, and installers' offers."""
+    return groups.for_report(db, _report(db, public_id))
+
+
+@router.post("/reports/{public_id}/group/join", tags=["groups"])
+def join_group(public_id: str, db: Session = Depends(get_db)):
+    r = _report(db, public_id)
+    if r.building.park_id is None:
+        raise HTTPException(422, "This roof is not in an industrial park")
+    groups.join(db, r)
+    db.commit()
+    return groups.for_report(db, r)
+
+
+@router.post("/reports/{public_id}/group/offers/{offer_id}/accept", response_model=QuoteOut, tags=["groups"])
+def accept_group_offer(public_id: str, offer_id: int, body: ContactIn, db: Session = Depends(get_db)):
+    """Accepting a group price sends the installer a normal quote request, which then shows in Track my project."""
+    r = _report(db, public_id)
+    me = db.scalar(select(GroupMember).where(GroupMember.report_id == r.id))
+    offer = db.get(GroupOffer, offer_id)
+    if me is None or offer is None or offer.park_id != me.park_id:
+        raise HTTPException(404, "Offer not found for this group")
+    if me.accepted_offer_id is not None:
+        raise HTTPException(409, "You already accepted a group offer")
+    me.accepted_offer_id = offer.id
+    q = QuoteRequest(report_id=r.id, installer_id=offer.installer_id, contact_name=body.contact_name,
+                     contact_phone=body.contact_phone, company=body.company,
+                     message=f"Accepted the {offer.installer.name} group price of RM{offer.rm_per_kwp:,.0f}/kWp",
+                     quoted_kwp=r.recommended_kwp)
+    projects.move(q, "requested")
+    db.add(q)
+    db.commit()
+    db.refresh(q)
+    return q
+
+
+@router.get("/installer/groups", tags=["groups"])
+def my_groups(db: Session = Depends(get_db), user: User = Depends(require_role("installer"))):
+    return groups.for_installer(db, user.installer_id)
+
+
+@router.put("/installer/groups/{slug}/offer", tags=["groups"])
+def offer_group_price(slug: str, body: GroupOfferIn, db: Session = Depends(get_db),
+                      user: User = Depends(require_role("installer"))):
+    park = db.scalar(select(Park).where(Park.slug == slug))
+    if park is None or groups.summary(db, park.id)["members"] < groups.MIN_FOR_INSTALLERS:
+        raise HTTPException(404, "Group not found")
+    offer = db.scalar(select(GroupOffer).where(GroupOffer.park_id == park.id,
+                                               GroupOffer.installer_id == user.installer_id))
+    if offer is None:
+        offer = GroupOffer(park_id=park.id, installer_id=user.installer_id, rm_per_kwp=body.rm_per_kwp)
+        db.add(offer)
+    offer.rm_per_kwp, offer.note = body.rm_per_kwp, (body.note or "").strip() or None
+    db.commit()
+    return next(g for g in groups.for_installer(db, user.installer_id) if g["park_slug"] == slug)
+
+
 @router.get("/installer/leads", response_model=list[LeadOut], tags=["quotes"])
 def my_leads(db: Session = Depends(get_db), user: User = Depends(require_role("installer"))):
     rows = db.scalars(select(QuoteRequest).where(QuoteRequest.installer_id == user.installer_id)
                       .order_by(QuoteRequest.created_at.desc())
-                      .options(selectinload(QuoteRequest.report).selectinload(Report.building))).all()
+                      .options(selectinload(QuoteRequest.report).selectinload(Report.building),
+                               selectinload(QuoteRequest.updates))).all()
     leads = []
     for q in rows:
         b = q.report.building
@@ -245,7 +339,7 @@ def update_quote(quote_id: int, body: QuoteStatusIn, db: Session = Depends(get_d
     q = db.get(QuoteRequest, quote_id)
     if q is None or q.installer_id != user.installer_id:
         raise HTTPException(404, "Lead not found")
-    q.status = body.status
+    projects.move(q, body.status, body.note)
     if body.quoted_kwp:
         q.quoted_kwp = body.quoted_kwp
     db.commit()
@@ -261,12 +355,14 @@ def dashboard(db: Session = Depends(get_db)):
     roofs = db.scalar(select(func.count(RoofAssessment.id)).where(RoofAssessment.building_id.notin_(hidden))) or 0
     reports = db.scalar(select(func.count(Report.id))) or 0
     quotes = db.scalar(select(func.count(QuoteRequest.id))) or 0
-    quoted = db.scalar(select(func.count(QuoteRequest.id)).where(QuoteRequest.status.in_(["quoted", "won"]))) or 0
-    won_q = db.execute(select(func.count(QuoteRequest.id), func.coalesce(func.sum(Report.recommended_kwp), 0))
-                       .join(Report, Report.id == QuoteRequest.report_id)
-                       .where(QuoteRequest.status == "won")).one()
+    at_step = dict(db.execute(select(QuoteRequest.status, func.count(QuoteRequest.id))
+                              .group_by(QuoteRequest.status)).all())
+    signed = db.execute(select(func.count(QuoteRequest.id), func.coalesce(func.sum(Report.recommended_kwp), 0))
+                        .join(Report, Report.id == QuoteRequest.report_id)
+                        .where(QuoteRequest.status.in_(projects.SIGNED_OR_LATER))).one()
     pipeline_kwp = db.scalar(select(func.coalesce(func.sum(Report.recommended_kwp), 0))
                              .join(QuoteRequest, QuoteRequest.report_id == Report.id)) or 0
+    group_rows = db.execute(select(GroupMember.park_id, GroupMember.kwp)).all()
     parks = []
     for p in db.scalars(select(Park).order_by(Park.name)).all():
         pot = roof_service.park_potential(db, p.id)
@@ -274,30 +370,30 @@ def dashboard(db: Session = Depends(get_db)):
                               .where(Building.park_id == p.id)) or 0
         parks.append({"slug": p.slug, "name": p.name, "district": p.district, "lat": p.lat, "lng": p.lng,
                       "reports": n_reports, **pot})
-    tariff_mix = dict(db.execute(select(Bill.tariff_code, func.count(Bill.id)).group_by(Bill.tariff_code)).all())
-    s = get_settings()
-    usage = {
-        "google_solar_today": used_today(db, "google_solar_building_insights"),
-        "google_solar_daily_cap": s.google_solar_daily_cap,
-        "google_configured": bool(s.google_maps_api_key),
-        "claude_configured": bool(s.anthropic_api_key),
-        "claude_today": used_today(db, "claude_bill_reading"),
-        "claude_daily_cap": s.claude_daily_cap,
-    }
+    # Every report has a tariff, whether the bill was uploaded or typed in by hand.
+    tariff_mix: dict[str, int] = {}
+    for inputs in db.scalars(select(Report.inputs)).all():
+        code = (inputs or {}).get("tariff_code")
+        if code:
+            tariff_mix[code] = tariff_mix.get(code, 0) + 1
     return {
         # What has happened on SuriaJohor so far, from roof to signed project.
         "steps": [
             {"key": "roofs", "count": roofs},
             {"key": "reports", "count": reports},
             {"key": "quote_requests", "count": quotes},
-            {"key": "quotes_sent", "count": quoted},
-            {"key": "won", "count": won_q[0]},
+            {"key": "signed", "count": signed[0]},
+            {"key": "switched_on", "count": at_step.get("switched_on", 0)},
         ],
+        # Where projects are now: shows where they get stuck, e.g. waiting for ATAP approval.
+        "projects_at": [{"key": k, "count": at_step.get(k, 0)} for k in PROJECT_STEPS],
+        "projects_closed": at_step.get(CLOSED, 0),
+        "groups": {"factories": len(group_rows), "parks": len({p for p, _ in group_rows}),
+                   "mwp": round(sum(k for _, k in group_rows) / 1000, 3)},
         "pipeline_mwp": round(pipeline_kwp / 1000, 3),
-        "won_mwp": round(won_q[1] / 1000, 3),
+        "signed_mwp": round(signed[1] / 1000, 3),
         "parks": parks,
         "tariff_mix": tariff_mix,
-        "api_usage": usage,
     }
 
 

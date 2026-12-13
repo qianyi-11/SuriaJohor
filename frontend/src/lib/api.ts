@@ -4,7 +4,7 @@ import type { Obstacle } from "./roof";
 export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
 export type Role = "sme" | "installer" | "gov";
-export type TariffCode = "LV_GENERAL" | "LV_TOU" | "MV_GENERAL";
+export type TariffCode = "LV_GENERAL" | "LV_TOU" | "MV_GENERAL" | "MV_TOU";
 export type Profile = "office_hours" | "two_shift" | "continuous";
 
 export interface User { id: number; email: string; name: string; role: Role; installer_id: number | null }
@@ -39,7 +39,7 @@ export interface SiteAnswers {
 }
 /** A map search answer: a roof we know by name, a place from OpenStreetMap, or a point from coordinates or a link. */
 export interface SearchHit {
-  kind: "roof" | "place" | "point"; label: string; lat: number; lng: number;
+  kind: "park" | "roof" | "place" | "point"; label: string; lat: number; lng: number;
   building_id: number | null; building_name: string | null; park_slug: string | null;
 }
 export interface LayoutInput {
@@ -57,6 +57,8 @@ export interface Check { id: string; status: CheckStatus; text: string; action: 
 export interface PathOption {
   id: "buy" | "loan" | "lease" | "self_use" | "green_tariff"; state: CheckStatus; upfront_rm: number; year1_rm: number;
   lifetime_rm: number | null; npv_rm: number | null; payback_years: number | null; commit_years: number | null; counted_years?: number | null; checks: Check[];
+  /** Money in and out for year 0 to 25 (reports made before this was added do not have it). */
+  cashflow_rm?: number[];
 }
 export interface Pathways { goal: Goal; options: PathOption[]; best_id: PathOption["id"] | null; why: string }
 export interface Financing {
@@ -71,9 +73,9 @@ export interface Policy {
   confidence: "official" | "reported" | "confirm"; summary: string; key_rules: string[]; source_url: string;
   changes: { date: string; text: string }[];
 }
-export interface Purchase { capex_rm: number; payback_years: number | null; irr_pct: number | null; npv_rm: number; lifetime_net_saving_rm: number }
-export interface Lease { capex_rm: number; yearly_saving_rm: number; term_years: number; term_saving_rm: number }
-export interface Loan { capex_rm: number; monthly_instalment_rm: number; monthly_saving_rm: number; monthly_net_rm: number; loan_years: number; loan_rate_pct: number }
+export interface Purchase { capex_rm: number; payback_years: number | null; irr_pct: number | null; npv_rm: number; lifetime_net_saving_rm: number ; cashflow_rm?: number[] }
+export interface Lease { capex_rm: number; yearly_saving_rm: number; term_years: number; term_saving_rm: number ; cashflow_rm?: number[] }
+export interface Loan { capex_rm: number; monthly_instalment_rm: number; monthly_saving_rm: number; monthly_net_rm: number; loan_years: number; loan_rate_pct: number ; cashflow_rm?: number[] }
 export interface MonthRow { month: number; solar_kwh: number; self_kwh: number; export_kwh: number; saving_rm: number }
 export interface ReportResults {
   feasible: boolean; reason?: string; recommended_kwp: number; panels: number; roof_max_kwp: number;
@@ -100,33 +102,78 @@ export interface Installer {
   description: string; is_sample: boolean;
 }
 export interface Match extends Installer { match_score: number; match_reasons: string[] }
-export type QuoteStatus = "new" | "contacted" | "quoted" | "won" | "lost";
+/** From quote request to switch-on, as a Malaysian installer runs a commercial solar job. */
+export const PROJECT_STEPS = ["requested", "site_survey", "proposal", "signed", "atap_submitted", "atap_approved",
+  "installing", "switched_on"] as const;
+export type ProjectStep = (typeof PROJECT_STEPS)[number];
+export type ProjectStage = ProjectStep | "closed";
+export interface ProjectUpdate { stage: ProjectStage; note: string | null; created_at: string }
+/** A quote request as the SME sees it on their report: the installer and the steps, no contact details. */
+export interface Project { id: number; installer_name: string; status: ProjectStage; created_at: string; updates: ProjectUpdate[] }
 export interface Lead {
   id: number; installer_id: number; contact_name: string; contact_phone: string; company: string | null;
-  message: string | null; status: QuoteStatus; quoted_kwp: number | null; created_at: string;
+  message: string | null; status: ProjectStage; quoted_kwp: number | null; created_at: string; updates: ProjectUpdate[];
   report_public_id: string; recommended_kwp: number; annual_saving_rm: number; building_name: string | null;
   park_name: string | null;
 }
-export type StepKey = "roofs" | "reports" | "quote_requests" | "quotes_sent" | "won";
+export type StepKey = "roofs" | "reports" | "quote_requests" | "signed" | "switched_on";
 export interface ParkPotential {
   slug: string; name: string; district: string; lat: number; lng: number; roofs: number; existing_solar: number;
   untapped_mwp: number; untapped_gwh_per_year: number; saving_rm_per_year: number; co2_tonnes_per_year: number; reports: number;
 }
 export interface Dashboard {
-  steps: { key: StepKey; count: number }[]; pipeline_mwp: number; won_mwp: number;
+  steps: { key: StepKey; count: number }[]; pipeline_mwp: number; signed_mwp: number;
+  projects_at: { key: ProjectStep; count: number }[]; projects_closed: number;
+  groups: { factories: number; parks: number; mwp: number };
   parks: ParkPotential[];
   tariff_mix: Record<string, number>;
-  api_usage: { google_solar_today: number; google_solar_daily_cap: number; google_configured: boolean; claude_configured: boolean; claude_today: number; claude_daily_cap: number };
 }
 
 /** How a roof ranks in its park, and the business roofs within reach_km of it. */
 export interface Neighbours {
   park_roofs: number; rank: number | null; top_percent: number | null; reach_km: number; near_roofs: number;
   near_with_solar: number; near_with_report: number; near_untapped_mwp: number; near_saving_rm_per_year: number;
+  group_members?: number; group_mwp?: number;
 }
+
+/** Park group buying: one price from an installer for every factory in the park group. */
+export interface GroupOffer {
+  id: number; installer_name: string; seda_registered: boolean; is_sample: boolean; rating: number; rm_per_kwp: number; note: string | null;
+  below_pct: number;
+}
+interface GroupSize { park_slug: string; park_name: string; members: number; total_kwp: number; sample_members: number; group_rm_per_kwp: number | null }
+/** The report's park group as the SME sees it: counts and sizes only, never other members' names. */
+export interface Group extends GroupSize {
+  joined: boolean; accepted_offer_id: number | null; my_kwp: number; alone_rm_per_kwp: number; with_me_rm_per_kwp: number;
+  offers: GroupOffer[];
+}
+export interface InstallerGroup extends GroupSize {
+  district: string; sizes_kwp: number[]; my_offer: { rm_per_kwp: number; note: string | null } | null; accepted: number;
+}
+export interface Contact { contact_name: string; contact_phone: string; company?: string }
 
 export class ApiError extends Error {
   constructor(public status: number, message: string) { super(message); }
+}
+
+const MAX_UPLOAD_BYTES = 4 * 1024 * 1024; // the server refuses more (Vercel's limit is 4.5 MB)
+
+/** Phone photos are often 3-8 MB. A 2000 px JPEG is still sharp enough to read a bill, and fits the limit. */
+async function shrinkPhoto(file: File): Promise<File> {
+  if (!file.type.startsWith("image/") || file.type === "image/gif") return file;
+  try {
+    const img = await createImageBitmap(file);
+    const scale = Math.min(1, 2000 / Math.max(img.width, img.height));
+    if (scale === 1 && file.size <= 1_500_000) return file;
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(img.width * scale);
+    canvas.height = Math.round(img.height * scale);
+    canvas.getContext("2d")?.drawImage(img, 0, 0, canvas.width, canvas.height);
+    const blob = await new Promise<Blob | null>((ok) => canvas.toBlob(ok, "image/jpeg", 0.85));
+    return blob ? new File([blob], file.name.replace(/\.\w+$/, "") + ".jpg", { type: "image/jpeg" }) : file;
+  } catch {
+    return file; // the browser can't decode it here; let the server decide
+  }
 }
 
 const TOKEN_KEY = "sj_token";
@@ -169,9 +216,11 @@ export const api = {
   neighbours: (id: number) => request<Neighbours>(`/buildings/${id}/neighbours`),
   search: (q: string) => request<SearchHit[]>(`/search?q=${encodeURIComponent(q)}`),
   locate: (lat: number, lng: number) => request<Building>("/buildings/locate", { method: "POST", body: JSON.stringify({ lat, lng }) }),
-  readBill: (file: File) => {
+  readBill: async (file: File) => {
+    const small = await shrinkPhoto(file);
+    if (small.size > MAX_UPLOAD_BYTES) throw new ApiError(413, "File too large (max 4 MB). Take a photo of the bill instead.");
     const fd = new FormData();
-    fd.append("file", file);
+    fd.append("file", small);
     return request<Bill>("/bills/read", { method: "POST", body: fd });
   },
   createBill: (b: { tariff_code: TariffCode; monthly_kwh: number; max_demand_kw?: number | null }) =>
@@ -186,9 +235,17 @@ export const api = {
   installers: () => request<Installer[]>("/installers"),
   requestQuote: (q: { report_public_id: string; installer_id: number; contact_name: string; contact_phone: string; company?: string; message?: string }) =>
     request<{ id: number }>("/quotes", { method: "POST", body: JSON.stringify(q) }),
+  group: (reportId: string) => request<Group | null>(`/reports/${reportId}/group`),
+  joinGroup: (reportId: string) => request<Group>(`/reports/${reportId}/group/join`, { method: "POST" }),
+  acceptGroupOffer: (reportId: string, offerId: number, c: Contact) =>
+    request<{ id: number }>(`/reports/${reportId}/group/offers/${offerId}/accept`, { method: "POST", body: JSON.stringify(c) }),
+  installerGroups: () => request<InstallerGroup[]>("/installer/groups"),
+  offerGroupPrice: (slug: string, rm_per_kwp: number, note?: string) =>
+    request<InstallerGroup>(`/installer/groups/${slug}/offer`, { method: "PUT", body: JSON.stringify({ rm_per_kwp, note: note || null }) }),
+  projects: (reportId: string) => request<Project[]>(`/reports/${reportId}/projects`),
   leads: () => request<Lead[]>("/installer/leads"),
-  updateLead: (id: number, status: QuoteStatus) =>
-    request<Lead>(`/quotes/${id}`, { method: "PATCH", body: JSON.stringify({ status }) }),
+  moveProject: (id: number, status: ProjectStage, note?: string) =>
+    request<Lead>(`/quotes/${id}`, { method: "PATCH", body: JSON.stringify({ status, note: note || null }) }),
   dashboard: () => request<Dashboard>("/dashboard"),
 };
 

@@ -11,6 +11,7 @@ import { MONTHS, num } from "@/lib/format";
 import { useI18n, type TKey } from "@/lib/i18n";
 import { DEFAULT_HEIGHT, DEFAULT_NEIGHBOUR_HEIGHT, OBSTACLE_DEFAULTS, PANEL_TYPES, bestGrid, inside, kwpOf, layoutRoof, rotate, type Obstacle, type ObstacleKind, type Pt } from "@/lib/roof";
 import { useSite } from "@/lib/useSite";
+import { useTouch } from "@/lib/useTouch";
 
 const RoofScene = dynamic(() => import("@/components/RoofScene"), { ssr: false });
 
@@ -83,6 +84,7 @@ function NumberField({ label, unit, value, min, max, step, onChange }: {
 
 function Designer({ building, report }: { building: Building; report: Report | null }) {
   const { t } = useI18n();
+  const touch = useTouch();
   const router = useRouter();
   const site = useSite(building);
   const limit = report?.results.atap_limit ?? null;
@@ -206,7 +208,7 @@ function Designer({ building, report }: { building: Building; report: Report | n
   const viewButton = "rounded-lg px-2.5 py-1.5 text-sm hover:bg-slate-100 aria-pressed:bg-slate-900 aria-pressed:text-white";
   const select = "rounded-lg border border-slate-300 px-2 py-1.5";
   const HINTS: Partial<Record<Tool, TKey>> = { panel: "ds_hint_panel", add: "ds_hint_add", area: "ds_hint_area", measure: "ds_hint_measure", tree: "ds_hint_ground" };
-  const hint = HINTS[tool] ?? "ds_hint_place";
+  const hint = tool === "look" ? (touch ? "ds_hint_look_touch" : "ds_hint_look") : HINTS[tool] ?? "ds_hint_place";
 
   return (
     <div className="grid grid-cols-1 lg:h-[calc(100vh-57px-49px)] lg:grid-cols-[340px_1fr]">
@@ -214,7 +216,7 @@ function Designer({ building, report }: { building: Building; report: Report | n
         <RoofScene outline={site.outline} origin={site.origin} neighbours={site.neighbours} neighbourHeight={design.neighbour_height_m} lat={building.lat}
           height={design.height_m} pitch={design.pitch_deg} portrait={grid.portrait} layout={layout}
           obstacles={design.obstacles} selected={selected} month={month} hour={hour} showShade={showShade} showSizes={showSizes} measure={measure}
-          handle={scene} label={t("ds_title")}
+          handle={scene} label={t("ds_title")} showHint={false}
           mode={tool === "look" || tool === "panel" || tool === "add" || tool === "area" || tool === "measure" ? tool : "place"} onGround={tool === "tree"}
           onSelect={setSelected}
           onPanels={removePanels}
@@ -234,7 +236,7 @@ function Designer({ building, report }: { building: Building; report: Report | n
               if (data) savePicture(data, `${name} · ${num(kwp, 1)} kWp · ${num(panels)} ${t("roof_panels")}`, `suriajohor-roof-${building.id}.png`).catch((e) => setError((e as Error).message));
             }}>{t("ds_picture")}</button>
           </div>
-          {tool !== "look" && <p className="self-start rounded-lg bg-slate-900 px-3 py-2 text-sm text-white">{t(hint)}</p>}
+          <p className={`self-start rounded-lg px-3 py-2 text-sm text-white ${tool === "look" ? "bg-slate-900/70" : "bg-slate-900"}`}>{t(hint)}</p>
         </div>
         <div className="absolute inset-x-3 bottom-3 flex flex-wrap items-center gap-x-5 gap-y-2 rounded-xl bg-white/95 px-4 py-2.5 text-sm shadow">
           <label className="flex items-center gap-2"><span className="text-slate-600">{t("ds_month")}</span>

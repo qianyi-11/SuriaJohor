@@ -3,15 +3,17 @@ import math
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, select
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
+from app.auth import create_token
 from app.config import get_settings
 from app.db import Base, get_db
 from app.main import app
-from app.models import Building, Park, RoofAssessment
+from app.models import Building, GroupMember, Installer, Park, QuoteRequest, Report, RoofAssessment, User
 from app.routers import solar
+from app.services.projects import upgrade_old_statuses
 from app.services.roof import home_refs, looks_like_tank
 
 SENAI = [117.5, 119.5, 125.6, 110.8, 104.0, 94.1, 102.5, 110.9, 113.7, 116.5, 99.0, 102.0]
@@ -212,3 +214,185 @@ def test_neighbours_rank_the_roof_and_count_roofs_within_1_km(client):
     assert (n["park_roofs"], n["rank"], n["top_percent"]) == (4, 2, 50)
     assert (n["near_roofs"], n["near_with_solar"], n["near_untapped_mwp"]) == (2, 1, 0.4)
     assert n["near_saving_rm_per_year"] > 0
+
+
+def test_track_my_project_from_quote_request_to_switch_on(client):
+    with next(app.dependency_overrides[get_db]()) as db:
+        db.add(Installer(id=1, name="Sun Co", district="Johor Bahru", rating=4.5, max_kwp=5000))
+        db.add(Installer(id=2, name="Other Co", district="Johor Bahru"))
+        db.add(User(id=1, email="i@x.my", name="I", role="installer", password_hash="x", installer_id=1))
+        db.add(User(id=2, email="o@x.my", name="O", role="installer", password_hash="x", installer_id=2))
+        db.commit()
+        me, other = ({"Authorization": f"Bearer {create_token(db.get(User, i))}"} for i in (1, 2))
+    rep = client.post("/reports", json={"building_id": 1, "monthly_kwh": 100000, "tariff_code": "MV_GENERAL",
+                                        "max_demand_kw": 300}).json()["public_id"]
+    q = client.post("/quotes", json={"report_public_id": rep, "installer_id": 1, "contact_name": "Ali",
+                                     "contact_phone": "0123456789"}).json()
+    assert q["status"] == "requested" and [u["stage"] for u in q["updates"]] == ["requested"]
+
+    # Only the installer the SME picked can move the project on.
+    assert client.patch(f"/quotes/{q['id']}", json={"status": "site_survey"}, headers=other).status_code == 404
+    assert client.patch(f"/quotes/{q['id']}", json={"status": "won"}, headers=me).status_code == 422
+    client.patch(f"/quotes/{q['id']}", json={"status": "site_survey", "note": "Visit on Monday"}, headers=me)
+    client.patch(f"/quotes/{q['id']}", json={"status": "site_survey"}, headers=me)  # no change, no new entry
+    client.patch(f"/quotes/{q['id']}", json={"status": "signed"}, headers=me)
+
+    # The SME sees the steps on their report, without anyone's phone number.
+    (p,) = client.get(f"/reports/{rep}/projects").json()
+    assert (p["installer_name"], p["status"]) == ("Sun Co", "signed")
+    assert [(u["stage"], u["note"]) for u in p["updates"]] == [
+        ("requested", None), ("site_survey", "Visit on Monday"), ("signed", None)]
+    assert "contact_phone" not in p
+    assert client.get("/installer/leads", headers=me).json()[0]["updates"][-1]["stage"] == "signed"
+
+    d = client.get("/dashboard").json()
+    assert [s["key"] for s in d["steps"]] == ["roofs", "reports", "quote_requests", "signed", "switched_on"]
+    assert [s["count"] for s in d["steps"][2:]] == [1, 1, 0]
+    assert {s["key"]: s["count"] for s in d["projects_at"]}["signed"] == 1 and d["signed_mwp"] > 0
+
+
+def test_old_statuses_are_upgraded_to_project_steps_once(client):
+    with next(app.dependency_overrides[get_db]()) as db:
+        db.add(Installer(id=1, name="Sun Co", district="Johor Bahru"))
+        rep = client.post("/reports", json={"building_id": 1, "monthly_kwh": 100000, "tariff_code": "MV_GENERAL",
+                                            "max_demand_kw": 300}).json()
+        report_id = db.scalar(select(Report.id).where(Report.public_id == rep["public_id"]))
+        for i, old in enumerate(["new", "contacted", "quoted", "won", "lost"], start=1):
+            db.add(QuoteRequest(id=i, report_id=report_id, installer_id=1, contact_name="A", contact_phone="0123456",
+                                status=old))
+        db.commit()
+        assert upgrade_old_statuses(db) == 10
+        assert upgrade_old_statuses(db) == 0
+        got = {q.id: (q.status, [u.stage for u in q.updates]) for q in db.scalars(select(QuoteRequest))}
+    assert got == {1: ("requested", ["requested"]), 2: ("requested", ["requested"]),
+                   3: ("proposal", ["requested", "proposal"]), 4: ("signed", ["requested", "signed"]),
+                   5: ("closed", ["requested", "closed"])}
+
+
+def park_with_roofs(n=3):
+    """Park 9 with n factory roofs (ids 21..), each ready for a report."""
+    with next(app.dependency_overrides[get_db]()) as db:
+        db.add(Park(id=9, slug="g", name="Group Park", district="Kulai", lat=1.6, lng=103.6, bbox=[1, 103, 2, 104]))
+        for i in range(21, 21 + n):
+            db.add(Building(id=i, park_id=9, source="osm", source_ref=f"osm:way/{i}", lat=1.6, lng=103.6 + i / 1000,
+                            footprint=ring(4, lat=1.6, lng=103.6 + i / 1000), footprint_m2=3000))
+            db.add(RoofAssessment(building_id=i, method="footprint_estimate", usable_area_m2=1950, max_panels=750,
+                                  max_kwp=412.5, yield_kwh_per_kwp=1316, max_annual_kwh=542850, score="high",
+                                  details={"monthly_kwh_per_kwp": SENAI}))
+        db.add(Installer(id=1, name="Sun Co", district="Kulai", seda_registered=True, rating=4.5))
+        db.add(User(id=1, email="i@x.my", name="I", role="installer", password_hash="x", installer_id=1))
+        db.commit()
+        return {"Authorization": f"Bearer {create_token(db.get(User, 1))}"}
+
+
+def small_report(client, building_id):
+    return client.post("/reports", json={"building_id": building_id, "monthly_kwh": 12000, "tariff_code": "LV_GENERAL",
+                                         "max_demand_kw": 60}).json()["public_id"]
+
+
+def test_park_group_buying_from_join_to_a_tracked_project(client):
+    installer = park_with_roofs()
+    a, b, c = (small_report(client, i) for i in (21, 22, 23))
+    g = client.get(f"/reports/{c}/group").json()
+    assert (g["park_name"], g["members"], g["joined"]) == ("Group Park", 0, False)
+
+    # One factory alone is not a group yet: installers do not see it.
+    client.post(f"/reports/{a}/group/join")
+    assert client.get("/installer/groups", headers=installer).json() == []
+    assert client.put("/installer/groups/g/offer", json={"rm_per_kwp": 2200}, headers=installer).status_code == 404
+
+    client.post(f"/reports/{b}/group/join")
+    client.post(f"/reports/{b}/group/join")  # joining twice counts once
+    (seen,) = client.get("/installer/groups", headers=installer).json()
+    assert seen["members"] == 2 and len(seen["sizes_kwp"]) == 2 and "contact_name" not in str(seen)
+    assert client.put("/installer/groups/g/offer", json={"rm_per_kwp": 999}, headers=installer).status_code == 422
+    client.put("/installer/groups/g/offer", json={"rm_per_kwp": 2400, "note": "One crew for all"}, headers=installer)
+    client.put("/installer/groups/g/offer", json={"rm_per_kwp": 2200}, headers=installer)  # updates, not a 2nd offer
+
+    # The third factory sees the group's size, its cheaper price band, and the offer.
+    g = client.post(f"/reports/{c}/group/join").json()
+    assert g["members"] == 3 and g["joined"] and g["with_me_rm_per_kwp"] <= g["alone_rm_per_kwp"]
+    (offer,) = g["offers"]
+    assert (offer["installer_name"], offer["rm_per_kwp"]) == ("Sun Co", 2200)
+    assert offer["below_pct"] == round((g["alone_rm_per_kwp"] - 2200) / g["alone_rm_per_kwp"] * 100, 1)
+
+    # Accepting sends a normal quote request, which then shows in Track my project.
+    contact = {"contact_name": "Ali", "contact_phone": "0123456789"}
+    assert client.post(f"/reports/{c}/group/offers/999/accept", json=contact).status_code == 404
+    q = client.post(f"/reports/{c}/group/offers/{offer['id']}/accept", json=contact).json()
+    assert q["installer_id"] == 1 and q["status"] == "requested"
+    assert client.post(f"/reports/{c}/group/offers/{offer['id']}/accept", json=contact).status_code == 409
+    assert client.get(f"/reports/{c}/projects").json()[0]["installer_name"] == "Sun Co"
+    assert client.get(f"/reports/{c}/group").json()["accepted_offer_id"] == offer["id"]
+    assert client.get("/installer/groups", headers=installer).json()[0]["accepted"] == 1
+
+    d = client.get("/dashboard").json()["groups"]
+    assert (d["factories"], d["parks"]) == (3, 1) and d["mwp"] > 0
+    assert client.get("/buildings/21/neighbours").json()["group_members"] == 3
+
+
+def test_a_roof_outside_a_park_cannot_join_a_group(client):
+    rep = client.post("/reports", json={"building_id": 1, "monthly_kwh": 12000, "tariff_code": "LV_GENERAL",
+                                        "max_demand_kw": 60}).json()["public_id"]
+    assert client.get(f"/reports/{rep}/group").json() is None
+    assert client.post(f"/reports/{rep}/group/join").status_code == 422
+
+
+def test_sample_group_members_are_added_once():
+    from scripts.demo_group import add_sample_members
+    engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    Base.metadata.create_all(engine)
+    with sessionmaker(bind=engine)() as db:
+        db.add(Park(id=1, slug="s", name="S", district="Kulai", lat=1.6, lng=103.6, bbox=[1, 103, 2, 104]))
+        for i, kwp, demo in ((1, 100, True), (2, 150, True), (3, 120, False), (4, 900, True), (5, 80, True)):
+            db.add(Building(id=i, park_id=1, source="osm", lat=1.6, lng=103.6, footprint_m2=1000))
+            db.add(Report(public_id=f"r{i}", building_id=i, inputs={"demo": demo}, results={}, recommended_kwp=kwp,
+                          annual_saving_rm=1))
+        db.commit()
+        assert add_sample_members(db, "s", n=2) == 2
+        assert add_sample_members(db, "s", n=2) == 0
+        joined = db.scalars(select(GroupMember.report_id).order_by(GroupMember.report_id)).all()
+        assert joined == [1, 5]  # the two smallest sample reports; a real report (3) is never used
+
+
+def test_only_real_installers_are_matched_and_local_ones_rank_first(client):
+    park_with_roofs(1)  # park in Kulai; also adds a sample "Sun Co"
+    with next(app.dependency_overrides[get_db]()) as db:
+        db.add(Installer(id=2, name="Local Co", district="Kulai", seda_registered=True, is_sample=False))
+        db.add(Installer(id=3, name="JB Co", district="Johor Bahru", seda_registered=True, is_sample=False,
+                         projects_completed=2, installed_kwp=50000))
+        db.add(Installer(id=4, name="Too Small Co", district="Kulai", is_sample=False, max_kwp=5))
+        db.commit()
+    m = client.get(f"/reports/{small_report(client, 21)}/matches").json()
+    assert [(i["name"], i["match_score"]) for i in m] == [("JB Co", 90), ("Local Co", 70)]
+    assert [i["name"] for i in client.get("/installers").json()] == ["JB Co", "Local Co", "Too Small Co"]
+
+
+def test_a_park_name_goes_to_the_park_and_factories_come_before_public_buildings(client, monkeypatch):
+    from app.services import search
+    with next(app.dependency_overrides[get_db]()) as db:
+        db.add(Park(id=1, slug="pg", name="Pasir Gudang Industrial Area", district="Johor Bahru", lat=1.46, lng=103.98,
+                    bbox=[1.4, 103.9, 1.5, 104.0]))
+        db.add(Building(id=2, park_id=1, source="osm", source_ref="osm:way/9", name="Balai Polis Pasir Gudang",
+                        lat=1.46, lng=103.98, footprint=ring(4), footprint_m2=1000))
+        db.add(Building(id=3, park_id=1, source="osm", source_ref="osm:way/10", name="Pasir Gudang Steel Sdn Bhd",
+                        lat=1.461, lng=103.981, footprint=ring(4), footprint_m2=1000))
+        db.commit()
+    monkeypatch.setattr(search, "places", lambda q: [])
+    hits = client.get("/search", params={"q": "Pasir Gudang"}).json()
+    assert [(h["kind"], h["building_id"]) for h in hits] == [("park", None), ("roof", 3), ("roof", 2)]
+
+
+def test_senai_airport_city_roads_are_also_searched_by_their_short_name(monkeypatch):
+    from app.services import search
+    asked = []
+    monkeypatch.setattr(search, "_places", lambda q: asked.append(q) or (() if "senai" in q else (("Persiaran SAC", 1.6, 103.7),)))
+    assert search.places("Persiaran Senai Airport City") == [("Persiaran SAC", 1.6, 103.7)]
+    assert asked == ["persiaran senai airport city", "persiaran sac"]
+
+
+def test_tariff_mix_counts_typed_in_reports_too(client):
+    client.post("/reports", json={"building_id": 1, "monthly_kwh": 100000, "tariff_code": "MV_TOU", "max_demand_kw": 300})
+    b = bill(client)
+    client.post("/reports", json={"building_id": 1, "bill_id": b["id"], "bill_token": b["access_token"]})
+    assert client.get("/dashboard").json()["tariff_mix"].get("MV_TOU") == 1
