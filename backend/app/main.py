@@ -10,7 +10,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from .config import get_settings
-from .db import Base, SessionLocal, engine
+from .db import FREE_PLAN_MB, Base, SessionLocal, database_mb, engine
 from .routers import core, solar
 from .services.projects import upgrade_old_statuses
 
@@ -27,6 +27,9 @@ async def lifespan(_: FastAPI):
     Base.metadata.create_all(engine)
     with SessionLocal() as db:
         upgrade_old_statuses(db)
+    used = database_mb(engine)
+    if used >= FREE_PLAN_MB * 0.8:
+        logging.warning("Database is %.0f MB of the %d MB free plan. Clean up old test data.", used, FREE_PLAN_MB)
     yield
 
 

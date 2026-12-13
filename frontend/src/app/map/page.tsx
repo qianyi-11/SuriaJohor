@@ -131,7 +131,7 @@ export default function MapPage() {
   );
 }
 
-const KIND: Record<SearchHit["kind"], TKey> = { roof: "search_kind_roof", place: "search_kind_place", point: "search_kind_point" };
+const KIND: Record<SearchHit["kind"], TKey> = { park: "search_kind_park", roof: "search_kind_roof", place: "search_kind_place", point: "search_kind_point" };
 
 /** Search by company name, road or place, coordinates, or a link copied from Google Maps. */
 function RoofSearch({ initial, onPick }: { initial: string; onPick: (hit: SearchHit) => void }) {
@@ -175,7 +175,7 @@ function RoofSearch({ initial, onPick }: { initial: string; onPick: (hit: Search
         <ul className="max-h-64 divide-y divide-slate-100 overflow-y-auto rounded-xl ring-1 ring-slate-200">
           {hits.map((h, i) => {
             const usable = h.park_slug != null;
-            const note = !usable ? t("search_outside") : h.building_id == null ? t("search_no_roof") : h.kind === "roof" ? null : h.building_name ?? t("roof_unnamed");
+            const note = !usable ? t("search_outside") : h.kind === "park" ? null : h.building_id == null ? t("search_no_roof") : h.kind === "roof" ? null : h.building_name ?? t("roof_unnamed");
             return (
               <li key={`${h.kind}-${i}`}>
                 <button type="button" disabled={!usable} onClick={() => onPick(h)}
@@ -207,6 +207,7 @@ function NeighboursCard({ n }: { n: Neighbours }) {
       )}
       {n.near_with_solar > 0 && <p className="mt-1">☀ {fill(t("nb_solar"), { n: n.near_with_solar })}</p>}
       {n.near_with_report > 0 && <p className="mt-1">{fill(t("nb_reported"), { n: n.near_with_report })}</p>}
+      {(n.group_members ?? 0) > 0 && <p className="mt-2 font-medium text-amber-900">{fill(t("nb_joined"), { n: fill(t(n.group_members === 1 ? "n_factory" : "n_factories"), { n: n.group_members ?? 0 }), mwp: num(n.group_mwp ?? 0, 2) })}</p>}
       {n.near_roofs > 0 && <p className="mt-2 text-xs text-slate-600">{t("nb_group")}</p>}
     </div>
   );

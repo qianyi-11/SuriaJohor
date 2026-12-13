@@ -38,10 +38,11 @@ def _load_cache() -> dict:
 
 
 _failed: set[str] = set()  # cells that failed this run - don't wait on PVGIS again
+_memory: dict[str, dict] = {}  # used when the cache file can't be written
 
 
 def monthly_yield(lat: float, lng: float) -> dict:
-    cache = _load_cache()
+    cache = _load_cache() | _memory
     key = _key(lat, lng)
     if key in cache:
         return cache[key]
@@ -65,6 +66,10 @@ def monthly_yield(lat: float, lng: float) -> dict:
         _failed.add(key)
         return FALLBACK
     cache[key] = result
-    CACHE_FILE.parent.mkdir(parents=True, exist_ok=True)
-    CACHE_FILE.write_text(json.dumps(cache, indent=1))
+    _memory[key] = result
+    try:
+        CACHE_FILE.parent.mkdir(parents=True, exist_ok=True)
+        CACHE_FILE.write_text(json.dumps(cache, indent=1))
+    except OSError:
+        pass  # read-only disk (e.g. Vercel): keep it in memory for this server's life
     return result
