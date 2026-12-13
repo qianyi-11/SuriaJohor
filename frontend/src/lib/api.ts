@@ -4,7 +4,7 @@ import type { Obstacle } from "./roof";
 export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
 export type Role = "sme" | "installer" | "gov";
-export type TariffCode = "LV_GENERAL" | "LV_TOU" | "MV_GENERAL";
+export type TariffCode = "LV_GENERAL" | "LV_TOU" | "MV_GENERAL" | "MV_TOU";
 export type Profile = "office_hours" | "two_shift" | "continuous";
 
 export interface User { id: number; email: string; name: string; role: Role; installer_id: number | null }
@@ -39,7 +39,7 @@ export interface SiteAnswers {
 }
 /** A map search answer: a roof we know by name, a place from OpenStreetMap, or a point from coordinates or a link. */
 export interface SearchHit {
-  kind: "roof" | "place" | "point"; label: string; lat: number; lng: number;
+  kind: "park" | "roof" | "place" | "point"; label: string; lat: number; lng: number;
   building_id: number | null; building_name: string | null; park_slug: string | null;
 }
 export interface LayoutInput {
@@ -127,7 +127,6 @@ export interface Dashboard {
   groups: { factories: number; parks: number; mwp: number };
   parks: ParkPotential[];
   tariff_mix: Record<string, number>;
-  api_usage: { google_solar_today: number; google_solar_daily_cap: number; google_configured: boolean; claude_configured: boolean; claude_today: number; claude_daily_cap: number };
 }
 
 /** How a roof ranks in its park, and the business roofs within reach_km of it. */
@@ -155,6 +154,26 @@ export interface Contact { contact_name: string; contact_phone: string; company?
 
 export class ApiError extends Error {
   constructor(public status: number, message: string) { super(message); }
+}
+
+const MAX_UPLOAD_BYTES = 4 * 1024 * 1024; // the server refuses more (Vercel's limit is 4.5 MB)
+
+/** Phone photos are often 3-8 MB. A 2000 px JPEG is still sharp enough to read a bill, and fits the limit. */
+async function shrinkPhoto(file: File): Promise<File> {
+  if (!file.type.startsWith("image/") || file.type === "image/gif") return file;
+  try {
+    const img = await createImageBitmap(file);
+    const scale = Math.min(1, 2000 / Math.max(img.width, img.height));
+    if (scale === 1 && file.size <= 1_500_000) return file;
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(img.width * scale);
+    canvas.height = Math.round(img.height * scale);
+    canvas.getContext("2d")?.drawImage(img, 0, 0, canvas.width, canvas.height);
+    const blob = await new Promise<Blob | null>((ok) => canvas.toBlob(ok, "image/jpeg", 0.85));
+    return blob ? new File([blob], file.name.replace(/\.\w+$/, "") + ".jpg", { type: "image/jpeg" }) : file;
+  } catch {
+    return file; // the browser can't decode it here; let the server decide
+  }
 }
 
 const TOKEN_KEY = "sj_token";
@@ -197,9 +216,11 @@ export const api = {
   neighbours: (id: number) => request<Neighbours>(`/buildings/${id}/neighbours`),
   search: (q: string) => request<SearchHit[]>(`/search?q=${encodeURIComponent(q)}`),
   locate: (lat: number, lng: number) => request<Building>("/buildings/locate", { method: "POST", body: JSON.stringify({ lat, lng }) }),
-  readBill: (file: File) => {
+  readBill: async (file: File) => {
+    const small = await shrinkPhoto(file);
+    if (small.size > MAX_UPLOAD_BYTES) throw new ApiError(413, "File too large (max 4 MB). Take a photo of the bill instead.");
     const fd = new FormData();
-    fd.append("file", file);
+    fd.append("file", small);
     return request<Bill>("/bills/read", { method: "POST", body: fd });
   },
   createBill: (b: { tariff_code: TariffCode; monthly_kwh: number; max_demand_kw?: number | null }) =>

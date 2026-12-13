@@ -179,7 +179,12 @@ def search(q: str = Query(min_length=2, max_length=500), db: Session = Depends(g
         return [hit("point", f"{point[0]:.5f}, {point[1]:.5f}", *point, search_service.building_at(db, *point))]
     if text.startswith(("http://", "https://")):
         return []  # a link without a place in it
-    out = [hit("roof", b.name or "", b.lat, b.lng, b) for b in search_service.named(db, q)]
+    # A park name ("Pasir Gudang", "Senai Airport City") goes to the park itself first.
+    words = q.lower()
+    out = [SearchHit(kind="park", label=f"{p.name} ({p.district})", lat=p.lat, lng=p.lng, building_id=None,
+                     building_name=None, park_slug=p.slug)
+           for p in parks if len(words) >= 4 and (words in p.name.lower() or p.name.lower() in words)]
+    out += [hit("roof", b.name or "", b.lat, b.lng, b) for b in search_service.named(db, q)]
     for label, lat, lng in search_service.places(q):
         out.append(hit("place", label, lat, lng, search_service.building_at(db, lat, lng)))
     return out
