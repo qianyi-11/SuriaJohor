@@ -21,7 +21,7 @@ from ..services.bill_reader import SUPPORTED_MEDIA, BillReadError, read_bill
 from ..services.usage_guard import QuotaExceeded, consume
 
 router = APIRouter()
-MAX_UPLOAD_BYTES = 8 * 1024 * 1024
+MAX_UPLOAD_BYTES = 4 * 1024 * 1024  # Vercel refuses requests above 4.5 MB
 
 
 # ---------- bills ----------
@@ -55,7 +55,7 @@ def read_bill_upload(file: UploadFile = File(...), db: Session = Depends(get_db)
         raise HTTPException(422, "Upload a photo (JPG or PNG) or a PDF.")
     content = file.file.read(MAX_UPLOAD_BYTES + 1)
     if len(content) > MAX_UPLOAD_BYTES:
-        raise HTTPException(413, "File too large (max 8 MB)")
+        raise HTTPException(413, "File too large (max 4 MB)")
     s = get_settings()
     if s.anthropic_api_key:
         try:

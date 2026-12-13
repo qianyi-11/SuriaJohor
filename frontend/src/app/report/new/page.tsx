@@ -129,7 +129,7 @@ function NewReport() {
         <label className="flex cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-slate-300 p-6 text-center hover:border-amber-400">
           <span className="text-3xl">📄</span>
           <span className="text-sm font-medium">{t("bill_upload")}</span>
-          <span className="text-xs text-slate-500">JPG · PNG · PDF · max 8 MB</span>
+          <span className="text-xs text-slate-500">JPG · PNG · PDF · max 4 MB</span>
           <input type="file" accept="image/*,application/pdf" className="hidden" disabled={reading}
             onChange={(e) => e.target.files?.[0] && onFile(e.target.files[0])} />
         </label>
