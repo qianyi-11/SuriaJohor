@@ -366,3 +366,33 @@ def test_only_real_installers_are_matched_and_local_ones_rank_first(client):
     m = client.get(f"/reports/{small_report(client, 21)}/matches").json()
     assert [(i["name"], i["match_score"]) for i in m] == [("JB Co", 90), ("Local Co", 70)]
     assert [i["name"] for i in client.get("/installers").json()] == ["JB Co", "Local Co", "Too Small Co"]
+
+
+def test_a_park_name_goes_to_the_park_and_factories_come_before_public_buildings(client, monkeypatch):
+    from app.services import search
+    with next(app.dependency_overrides[get_db]()) as db:
+        db.add(Park(id=1, slug="pg", name="Pasir Gudang Industrial Area", district="Johor Bahru", lat=1.46, lng=103.98,
+                    bbox=[1.4, 103.9, 1.5, 104.0]))
+        db.add(Building(id=2, park_id=1, source="osm", source_ref="osm:way/9", name="Balai Polis Pasir Gudang",
+                        lat=1.46, lng=103.98, footprint=ring(4), footprint_m2=1000))
+        db.add(Building(id=3, park_id=1, source="osm", source_ref="osm:way/10", name="Pasir Gudang Steel Sdn Bhd",
+                        lat=1.461, lng=103.981, footprint=ring(4), footprint_m2=1000))
+        db.commit()
+    monkeypatch.setattr(search, "places", lambda q: [])
+    hits = client.get("/search", params={"q": "Pasir Gudang"}).json()
+    assert [(h["kind"], h["building_id"]) for h in hits] == [("park", None), ("roof", 3), ("roof", 2)]
+
+
+def test_senai_airport_city_roads_are_also_searched_by_their_short_name(monkeypatch):
+    from app.services import search
+    asked = []
+    monkeypatch.setattr(search, "_places", lambda q: asked.append(q) or (() if "senai" in q else (("Persiaran SAC", 1.6, 103.7),)))
+    assert search.places("Persiaran Senai Airport City") == [("Persiaran SAC", 1.6, 103.7)]
+    assert asked == ["persiaran senai airport city", "persiaran sac"]
+
+
+def test_tariff_mix_counts_typed_in_reports_too(client):
+    client.post("/reports", json={"building_id": 1, "monthly_kwh": 100000, "tariff_code": "MV_TOU", "max_demand_kw": 300})
+    b = bill(client)
+    client.post("/reports", json={"building_id": 1, "bill_id": b["id"], "bill_token": b["access_token"]})
+    assert client.get("/dashboard").json()["tariff_mix"].get("MV_TOU") == 1

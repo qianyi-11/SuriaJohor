@@ -370,7 +370,12 @@ def dashboard(db: Session = Depends(get_db)):
                               .where(Building.park_id == p.id)) or 0
         parks.append({"slug": p.slug, "name": p.name, "district": p.district, "lat": p.lat, "lng": p.lng,
                       "reports": n_reports, **pot})
-    tariff_mix = dict(db.execute(select(Bill.tariff_code, func.count(Bill.id)).group_by(Bill.tariff_code)).all())
+    # Every report has a tariff, whether the bill was uploaded or typed in by hand.
+    tariff_mix: dict[str, int] = {}
+    for inputs in db.scalars(select(Report.inputs)).all():
+        code = (inputs or {}).get("tariff_code")
+        if code:
+            tariff_mix[code] = tariff_mix.get(code, 0) + 1
     return {
         # What has happened on SuriaJohor so far, from roof to signed project.
         "steps": [

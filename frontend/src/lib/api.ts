@@ -39,7 +39,7 @@ export interface SiteAnswers {
 }
 /** A map search answer: a roof we know by name, a place from OpenStreetMap, or a point from coordinates or a link. */
 export interface SearchHit {
-  kind: "roof" | "place" | "point"; label: string; lat: number; lng: number;
+  kind: "park" | "roof" | "place" | "point"; label: string; lat: number; lng: number;
   building_id: number | null; building_name: string | null; park_slug: string | null;
 }
 export interface LayoutInput {

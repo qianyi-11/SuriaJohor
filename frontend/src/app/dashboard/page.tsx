@@ -68,7 +68,7 @@ export default function DashboardPage() {
                     <div className="h-2.5 rounded-full bg-amber-500" style={{ width: `${Math.max((p.untapped_mwp / top) * 100, 2)}%` }} />
                   </div>
                   <p className="mt-1 text-xs tabular-nums text-slate-500">
-                    {num(p.roofs)} {t("park_roofs")} · {rm(p.saving_rm_per_year / 1e6, 1)}m / yr · {num(p.co2_tonnes_per_year)} t CO₂ · {num(p.reports)} {t("dash_reports")}
+                    {num(p.roofs)} {t("park_roofs")} · {rm(p.saving_rm_per_year / 1e6, 1)}m / yr · {num(p.co2_tonnes_per_year)} t CO₂ · {num(p.reports)} {t(p.reports === 1 ? "dash_report" : "dash_reports")}
                     {p.existing_solar > 0 && ` · ${num(p.existing_solar)} ☀`}
                   </p>
                 </button>

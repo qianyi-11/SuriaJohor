@@ -126,3 +126,11 @@ def test_money_back_chart_matches_each_option():
         assert len(t["cashflow_rm"]) == 13  # a tenant's line stops when the lease ends
         assert abs(sum(t["cashflow_rm"]) - t["lifetime_rm"]) <= 13
     assert option(owner, "buy")["cashflow_rm"][0] < 0  # cash is paid on day one
+
+
+def test_owners_see_the_gita_tax_deadline_and_lessees_do_not():
+    _, c = run()
+    assert status(option(c, "buy"), "gita") == "ok"
+    assert status(option(c, "loan"), "gita") == "ok"
+    assert status(option(c, "lease"), "gita") is None
+    assert "31 Dec 2026" in next(x["text"] for x in option(c, "buy")["checks"] if x["id"] == "gita")
