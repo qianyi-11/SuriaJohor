@@ -353,3 +353,16 @@ def test_sample_group_members_are_added_once():
         assert add_sample_members(db, "s", n=2) == 0
         joined = db.scalars(select(GroupMember.report_id).order_by(GroupMember.report_id)).all()
         assert joined == [1, 5]  # the two smallest sample reports; a real report (3) is never used
+
+
+def test_only_real_installers_are_matched_and_local_ones_rank_first(client):
+    park_with_roofs(1)  # park in Kulai; also adds a sample "Sun Co"
+    with next(app.dependency_overrides[get_db]()) as db:
+        db.add(Installer(id=2, name="Local Co", district="Kulai", seda_registered=True, is_sample=False))
+        db.add(Installer(id=3, name="JB Co", district="Johor Bahru", seda_registered=True, is_sample=False,
+                         projects_completed=2, installed_kwp=50000))
+        db.add(Installer(id=4, name="Too Small Co", district="Kulai", is_sample=False, max_kwp=5))
+        db.commit()
+    m = client.get(f"/reports/{small_report(client, 21)}/matches").json()
+    assert [(i["name"], i["match_score"]) for i in m] == [("JB Co", 85), ("Local Co", 75)]
+    assert [i["name"] for i in client.get("/installers").json()] == ["JB Co", "Local Co", "Too Small Co"]

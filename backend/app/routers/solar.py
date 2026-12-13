@@ -181,29 +181,44 @@ def list_policies():
 # ---------- installers ----------
 @router.get("/installers", response_model=list[InstallerOut], tags=["installers"])
 def list_installers(db: Session = Depends(get_db)):
-    return db.scalars(select(Installer).order_by(Installer.rating.desc())).all()
+    # Sample installers stay in the database for old demo quotes, but are no longer offered.
+    return db.scalars(select(Installer).where(Installer.is_sample.is_(False)).order_by(Installer.name)).all()
+
+
+# Johor districts that share a border, for "is the installer's office nearby?".
+NEXT_DOOR = {
+    "Johor Bahru": ("Kulai", "Kota Tinggi", "Pontian"),
+    "Kulai": ("Johor Bahru", "Kota Tinggi", "Pontian", "Kluang"),
+    "Batu Pahat": ("Kluang", "Muar", "Pontian"),
+    "Kluang": ("Kulai", "Batu Pahat", "Kota Tinggi", "Mersing", "Segamat", "Muar", "Pontian"),
+}
 
 
 @router.get("/reports/{public_id}/matches", response_model=list[MatchOut], tags=["installers"])
 def match_installers(public_id: str, db: Session = Depends(get_db)):
-    """Rank installers for this project: area served, system size, track record, SEDA status."""
+    """Rank installers for this project from facts we can source:
+    - office nearby (45% same district, 30% next-door district, 15% elsewhere in Johor),
+    - SEDA registration (30%),
+    - named Johor factory jobs (up to 25%, more for bigger proven jobs; 1 MWp+ gets most).
+    Installers whose published size range does not fit are left out."""
     r = _report(db, public_id)
     park = db.get(Park, r.building.park_id) if r.building.park_id else None
     district = park.district if park else "Johor Bahru"
     kwp = r.recommended_kwp
     out = []
-    for i in db.scalars(select(Installer)).all():
+    for i in db.scalars(select(Installer).where(Installer.is_sample.is_(False))).all():
         if not (i.min_kwp <= kwp <= i.max_kwp):
             continue
-        reasons = []
-        local = district in i.service_districts
-        if local:
-            reasons.append(f"Serves {district}")
+        local = i.district == district
+        near = district in NEXT_DOOR.get(i.district, ())
+        reasons = [f"Johor office in {i.district}" + (" (your district)" if local else " (next door)" if near else "")]
         if i.seda_registered:
             reasons.append("SEDA registered PV service provider")
-        reasons.append(f"{i.projects_completed} projects, {i.installed_kwp:,.0f} kWp installed")
-        score = (0.35 * (i.rating / 5) + 0.25 * (1 if local else 0.3)
-                 + 0.25 * min(math.log10(i.projects_completed + 1) / 2.5, 1) + 0.15 * (1 if i.seda_registered else 0))
+        if i.projects_completed:
+            jobs = f"{i.projects_completed} named Johor factory job" + ("s" if i.projects_completed > 1 else "")
+            reasons.append(jobs + (f", {i.installed_kwp:,.0f} kWp" if i.installed_kwp else ""))
+        track = max(0.3, min(math.log10(i.installed_kwp + 1) / 4.6, 1.0)) if i.projects_completed else 0.0
+        score = (0.45 if local else 0.30 if near else 0.15) + (0.30 if i.seda_registered else 0) + 0.25 * track
         out.append(MatchOut(**InstallerOut.model_validate(i).model_dump(), match_score=round(score * 100),
                             match_reasons=reasons))
     out.sort(key=lambda m: m.match_score, reverse=True)

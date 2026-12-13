@@ -26,6 +26,8 @@ from app.services import projects
 from app.services import roof as roof_service
 from app.services import savings
 
+from scripts.installers import add_real_installers
+
 DATA = Path(__file__).resolve().parents[1] / "data" / "osm_raw"
 MIN_ROOF_M2 = 300  # ignore guard houses, sheds, etc.
 
@@ -118,7 +120,8 @@ def demo_activity(db, n: int) -> None:
     rng = random.Random(42)
     buildings = [b for b in db.scalars(select(Building).where(Building.park_id.isnot(None)))
                  if not roof_service.not_a_business(b.source_ref, b.footprint)]
-    installers = db.scalars(select(Installer)).all()
+    # Sample activity only ever goes to the sample installers, never to real companies.
+    installers = db.scalars(select(Installer).where(Installer.is_sample)).all()
     picks = rng.sample(buildings, min(n, len(buildings)))
     for i, b in enumerate(picks):
         roof = roof_service.assess(db, b)
@@ -178,6 +181,7 @@ def main() -> None:
             db.commit()
         installers = db.scalars(select(Installer).order_by(Installer.id)).all()
         seed_users(db, installers)
+        print(f"Real installers: +{add_real_installers(db)}")
         print("Assessing roofs (footprint estimate + PVGIS yield)...")
         for b in db.scalars(select(Building).where(Building.park_id.isnot(None))).all():
             roof_service.assess(db, b)
