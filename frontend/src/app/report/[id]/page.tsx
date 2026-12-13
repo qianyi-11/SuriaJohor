@@ -1,7 +1,7 @@
 "use client";
 import dynamic from "next/dynamic";
 import { useParams } from "next/navigation";
-import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { FinancingCard, PathwaysCard, PolicyNotice } from "@/components/Pathways";
 import { ContactForm } from "@/components/ContactForm";
@@ -14,6 +14,7 @@ import { Badge, Button, Card, ErrorBox, LinkButton, Spinner, Stat } from "@/comp
 import { api, type Match, type MonthRow, type Project, type Report } from "@/lib/api";
 import { MONTHS, num, rm } from "@/lib/format";
 import { fill, useI18n, type TKey } from "@/lib/i18n";
+import { rememberReport } from "@/lib/myReports";
 import { bestGrid, layoutRoof, type LayoutSettings, type Obstacle } from "@/lib/roof";
 import { useSite } from "@/lib/useSite";
 
@@ -145,6 +146,16 @@ function ReportView() {
     return () => { document.removeEventListener("visibilitychange", onShow); window.removeEventListener("focus", load); };
   }, [id, loadProjects]);
 
+  // No login: this browser keeps the report in "My reports" so the SME can come back to it.
+  useEffect(() => { if (report) rememberReport(report.public_id); }, [report]);
+  // Opened from "My reports": go to the trackers once they have loaded.
+  const jumped = useRef(false);
+  useEffect(() => {
+    if (jumped.current || !report || projects.length === 0 || window.location.hash !== "#track") return;
+    jumped.current = true;
+    requestAnimationFrame(() => document.getElementById("track")?.scrollIntoView({ behavior: "smooth" }));
+  }, [report, projects]);
+
   if (error) return <div className="p-8"><ErrorBox message={error} /></div>;
   if (!report) return <div className="p-8"><Spinner label={t("loading")} /></div>;
   const r = report.results;
@@ -252,10 +263,11 @@ function ReportView() {
                 <span className="font-medium">{m.name}</span>
                 {m.seda_registered && <Badge tone="green">{t("seda_badge")}</Badge>}
                 {m.is_sample && <Badge tone="amber">{t("sample_badge")}</Badge>}
-                <span className="text-sm text-slate-500">★ {m.rating.toFixed(1)}</span>
+                {m.rating > 0 && <span className="text-sm text-slate-500">★ {m.rating.toFixed(1)}</span>}
                 <span className="ml-auto text-sm font-semibold text-slate-700">{m.match_score}% match</span>
               </div>
               <p className="mt-1 text-sm text-slate-600">{m.match_reasons.join(" · ")}</p>
+              {m.description && <p className="mt-1 text-xs text-slate-500">{m.description}</p>}
               {sent.includes(m.id) ? (
                 <p className="mt-2 text-sm font-medium text-emerald-600">✓ {t("rep_quote_sent")} · <a href="#track" className="underline hover:text-emerald-800">{t("rep_track")}</a></p>
               ) : open === m.id ? (
@@ -269,6 +281,7 @@ function ReportView() {
             </div>
           ))}
         </div>
+        {matches.length > 0 && <p className="mt-2 text-xs text-slate-500">{t("q_demo_note")}</p>}
       </Card>
 
       <details className="rounded-2xl border border-slate-200 bg-white p-5 text-sm">
@@ -276,8 +289,8 @@ function ReportView() {
         <ul className="mt-3 list-disc space-y-1 pl-5 text-slate-600">
           <li>Roof: {r.roof_method === "google_solar" ? "Google Solar API roof scan" : "estimated from building outline (65% usable), confirmed on site by the installer"}; up to {num(r.roof_max_kwp)} kWp.</li>
           <li>Solar yield: PVGIS v5.3 for this location, 10° tilt, 14% system losses.</li>
-          <li>Solar used on site saves the full tariff (energy + capacity + network + AFA {a.afa_rm_kwh} RM/kWh) plus the {(a.kwtbb_rate * 100).toFixed(1)}% KWTBB levy.</li>
-          <li>Surplus exported under Solar ATAP is credited at an average SMP of RM{a.smp_rm_kwh}/kWh, same month only, for the first 10 years.</li>
+          <li>Solar used on site saves the full tariff: energy + capacity + network plus the {(a.kwtbb_rate * 100).toFixed(1)}% KWTBB levy on them, and AFA {a.afa_rm_kwh} RM/kWh.</li>
+          <li>Surplus exported under Solar ATAP is credited at an average SMP of RM{a.smp_rm_kwh}/kWh (2026 average, 7am–7pm), against the energy charge only, same month only, for the first 10 years.</li>
           <li>System sized for at least 70% self-use. Cost {rm(purchase.capex_rm)} ({rm(purchase.capex_rm / r.recommended_kwp)}/kWp), O&amp;M {(a.om_rate * 100).toFixed(0)}%/yr, {(a.degradation * 100).toFixed(1)}%/yr panel degradation, inverter replacement in year 12.</li>
           <li>Lease: {(a.ppa_discount * 100).toFixed(0)}% discount on the solar value for {a.ppa_term_years} years. Loan: {(a.loan_rate * 100).toFixed(1)}% over {a.loan_years} years.</li>
           <li>Tariffs as of {a.as_of}. Indicative — installers confirm with a site visit and a firm quote.</li>

@@ -22,7 +22,7 @@ def test_small_system_is_fully_self_consumed_by_large_load():
     y1 = savings.first_year("LV_GENERAL", 20, SENAI, 200_000, "continuous")
     assert y1["self_consumption_ratio"] > 0.99
     # Every kWh then avoids the full LV rate plus KWTBB.
-    expected = y1["solar_kwh"] * savings.avoided_rate_rm_kwh("LV_GENERAL") * (1 + T.KWTBB_RATE)
+    expected = y1["solar_kwh"] * savings.avoided_rate_rm_kwh("LV_GENERAL")
     assert y1["saving_rm"] == pytest.approx(expected, rel=0.01)
 
 
@@ -33,9 +33,9 @@ def test_weekday_only_factory_exports_on_weekends():
 
 
 def test_bill_estimate_matches_real_lv_rate():
-    # LV General all-in variable rate = 27.03 + 8.83 + 14.82 sen + AFA, plus RM20 retail, plus 1.6% KWTBB.
+    # LV General = (27.03 + 8.83 + 14.82 sen) x 1.016 KWTBB, plus AFA and RM20 retail (no KWTBB on those).
     bill = savings.monthly_bill_rm("LV_GENERAL", 1000, None)
-    assert bill == pytest.approx((1000 * (0.5068 + T.AFA_RM_KWH) + 20) * 1.016, rel=1e-6)
+    assert bill == pytest.approx(1000 * 0.5068 * 1.016 + 1000 * T.AFA_RM_KWH + 20, rel=1e-6)
 
 
 def test_mv_bill_matches_a_real_tnb_bill():
@@ -62,3 +62,17 @@ def test_tiny_roof_is_not_feasible():
 def test_unknown_tariff_rejected():
     with pytest.raises(ValueError):
         savings.analyse("XX", 1000, None, "office_hours", 50, SENAI)
+
+
+def test_kwtbb_is_not_charged_on_afa_or_retail():
+    # 10,000 kWh on LV General: KWTBB only on energy + capacity + network.
+    t = T.TARIFFS["LV_GENERAL"]
+    per_kwh = t["energy_rm_kwh"] + t["capacity_rm_kwh"] + t["network_rm_kwh"]
+    expected = 10_000 * per_kwh * (1 + T.KWTBB_RATE) + 10_000 * T.AFA_RM_KWH + t["retail_rm_month"]
+    assert savings.monthly_bill_rm("LV_GENERAL", 10_000, None) == pytest.approx(expected)
+
+
+def test_mv_time_of_use_saves_more_at_peak_than_off_peak():
+    assert savings.avoided_rate_rm_kwh("MV_TOU", peak=True) > savings.avoided_rate_rm_kwh("MV_TOU", peak=False)
+    r = savings.analyse("MV_TOU", 100_000, 300, "two_shift", 1500, SENAI)
+    assert r["feasible"] and r["options"]["purchase"]["payback_years"] is not None

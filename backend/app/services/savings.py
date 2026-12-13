@@ -79,13 +79,14 @@ def _month_flow(month: int, kwp: float, yield_month_kwh_per_kwp: float, load_mon
 
 
 def avoided_rate_rm_kwh(tariff_code: str, peak: bool | None = None) -> float:
-    """Value of 1 kWh of solar used on site (before KWTBB)."""
+    """Value of 1 kWh of solar used on site: the per-kWh charges plus the 1.6% KWTBB
+    levy on them, plus AFA (which carries no KWTBB)."""
     t = T.TARIFFS[tariff_code]
     if t["tou"]:
         energy = t["energy_peak_rm_kwh"] if peak else t["energy_offpeak_rm_kwh"]
     else:
         energy = t["energy_rm_kwh"]
-    return energy + t["capacity_rm_kwh"] + t["network_rm_kwh"] + T.AFA_RM_KWH
+    return (energy + t["capacity_rm_kwh"] + t["network_rm_kwh"]) * (1 + T.KWTBB_RATE) + T.AFA_RM_KWH
 
 
 def monthly_bill_rm(tariff_code: str, kwh: float, md_kw: float | None, peak_share: float = 0.5,
@@ -101,9 +102,9 @@ def monthly_bill_rm(tariff_code: str, kwh: float, md_kw: float | None, peak_shar
         energy = kwh * (peak_share * t["energy_peak_rm_kwh"] + (1 - peak_share) * t["energy_offpeak_rm_kwh"])
     else:
         energy = kwh * t["energy_rm_kwh"]
-    variable = energy + kwh * (t["capacity_rm_kwh"] + t["network_rm_kwh"] + afa)
-    fixed = ((md_kw or 0.0) * t["md_rm_kw"] + t["retail_rm_month"]) * proration
-    return (variable + fixed) * (1 + T.KWTBB_RATE)
+    # KWTBB is charged on the kWh and kW charges only - not on AFA or the retail charge.
+    levied = energy + kwh * (t["capacity_rm_kwh"] + t["network_rm_kwh"]) + (md_kw or 0.0) * t["md_rm_kw"] * proration
+    return levied * (1 + T.KWTBB_RATE) + kwh * afa + t["retail_rm_month"] * proration
 
 
 def estimate_max_demand_kw(monthly_kwh: float, profile: str) -> float:
@@ -142,7 +143,6 @@ def first_year(tariff_code: str, kwp: float, monthly_yield: list[float], monthly
                         + (f.self_kwh - f.self_peak_kwh) * avoided_rate_rm_kwh(tariff_code, peak=False))
         else:
             sav_self = f.self_kwh * avoided_rate_rm_kwh(tariff_code)
-        sav_self *= 1 + T.KWTBB_RATE
         # Credited export: same month only, capped by the MAQ and by the energy still bought from TNB.
         # The credit reduces the energy charge only - not AFA or the KWTBB levy - and never below zero.
         credit = eligible = 0.0

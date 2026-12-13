@@ -4,14 +4,14 @@ import { useRouter } from "next/navigation";
 import { Fragment, useEffect, useState } from "react";
 
 import { STAGE_LABEL } from "@/components/ProjectTracker";
-import { Badge, Card, ErrorBox, Spinner, Stat } from "@/components/ui";
+import { Card, ErrorBox, Spinner, Stat } from "@/components/ui";
 import { api, type Dashboard, type StepKey } from "@/lib/api";
 import { num, rm } from "@/lib/format";
 import { fill, useI18n, type TKey } from "@/lib/i18n";
 
 const ParkMap = dynamic(() => import("@/components/ParkMap"), { ssr: false });
 
-const TARIFF_LABEL: Record<string, string> = { LV_GENERAL: "LV General", LV_TOU: "LV Time-of-Use", MV_GENERAL: "MV General" };
+const TARIFF_LABEL: Record<string, string> = { LV_GENERAL: "LV General", LV_TOU: "LV Time-of-Use", MV_GENERAL: "MV General", MV_TOU: "MV Time-of-Use" };
 const STEP: Record<StepKey, TKey> = {
   roofs: "step_roofs", reports: "step_reports", quote_requests: "step_quote_requests", signed: "step_signed", switched_on: "step_switched_on",
 };
@@ -68,7 +68,7 @@ export default function DashboardPage() {
                     <div className="h-2.5 rounded-full bg-amber-500" style={{ width: `${Math.max((p.untapped_mwp / top) * 100, 2)}%` }} />
                   </div>
                   <p className="mt-1 text-xs tabular-nums text-slate-500">
-                    {num(p.roofs)} {t("park_roofs")} · {rm(p.saving_rm_per_year / 1e6, 1)}m / yr · {num(p.co2_tonnes_per_year)} t CO₂ · {num(p.reports)} {t("dash_reports")}
+                    {num(p.roofs)} {t("park_roofs")} · {rm(p.saving_rm_per_year / 1e6, 1)}m / yr · {num(p.co2_tonnes_per_year)} t CO₂ · {num(p.reports)} {t(p.reports === 1 ? "dash_report" : "dash_reports")}
                     {p.existing_solar > 0 && ` · ${num(p.existing_solar)} ☀`}
                   </p>
                 </button>
@@ -110,37 +110,14 @@ export default function DashboardPage() {
         <p className="mt-1 text-xs text-slate-500">{t("dash_sample")}</p>
       </Card>
 
-      <div className="grid gap-6 md:grid-cols-2">
-        <Card>
-          <h2 className="mb-3 font-semibold">{t("dash_mix")}</h2>
-          <div className="space-y-2 text-sm">
-            {Object.entries(d.tariff_mix).map(([k, v]) => (
-              <div key={k} className="flex justify-between"><span>{TARIFF_LABEL[k] ?? k}</span><span className="tabular-nums text-slate-600">{Math.round((v / mixTotal) * 100)}%</span></div>
-            ))}
-          </div>
-        </Card>
-        <Card>
-          <h2 className="mb-3 font-semibold">{t("dash_guard")}</h2>
-          <div className="space-y-2 text-sm">
-            <div className="flex items-center justify-between">
-              <span>Google Solar API today</span>
-              <span className="tabular-nums">{d.api_usage.google_solar_today} / {d.api_usage.google_solar_daily_cap}</span>
-            </div>
-            <div className="h-2 rounded-full bg-slate-100">
-              <div className="h-2 rounded-full bg-emerald-500" style={{ width: `${(d.api_usage.google_solar_today / d.api_usage.google_solar_daily_cap) * 100}%` }} />
-            </div>
-            <div className="flex items-center justify-between">
-              <span>Claude bill reading today</span>
-              <span className="tabular-nums">{d.api_usage.claude_today} / {d.api_usage.claude_daily_cap}</span>
-            </div>
-            <div className="flex gap-2 pt-1">
-              <Badge tone={d.api_usage.google_configured ? "green" : "slate"}>Google {d.api_usage.google_configured ? "on" : "off"}</Badge>
-              <Badge tone={d.api_usage.claude_configured ? "green" : "slate"}>Claude {d.api_usage.claude_configured ? "on" : "demo"}</Badge>
-            </div>
-            <p className="text-xs text-slate-500">Hard daily stop below Google&apos;s free allowance; each roof is scanned once and cached.</p>
-          </div>
-        </Card>
-      </div>
+      <Card>
+        <h2 className="mb-3 font-semibold">{t("dash_mix")}</h2>
+        <div className="space-y-2 text-sm">
+          {Object.entries(d.tariff_mix).map(([k, v]) => (
+            <div key={k} className="flex justify-between"><span>{TARIFF_LABEL[k] ?? k}</span><span className="tabular-nums text-slate-600">{Math.round((v / mixTotal) * 100)}%</span></div>
+          ))}
+        </div>
+      </Card>
     </div>
   );
 }
