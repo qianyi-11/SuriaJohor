@@ -142,3 +142,28 @@ def test_supabase_address_uses_installed_driver():
     assert normalize_url("postgres://u:p@h/db") == "postgresql+psycopg://u:p@h/db"
     assert normalize_url("postgresql+psycopg://u:p@h/db") == "postgresql+psycopg://u:p@h/db"
     assert normalize_url("sqlite:///./suriajohor.db") == "sqlite:///./suriajohor.db"
+
+
+def test_solar_data_still_works_when_the_disk_is_read_only(monkeypatch):
+    """Vercel's disk is read-only, so the PVGIS cache file can't be saved there."""
+    import pathlib
+
+    from app.services import pvgis
+
+    class Reply:
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return {"outputs": {"monthly": {"fixed": [{"E_m": 100.0}] * 12}, "totals": {"fixed": {"E_y": 1200.0}}},
+                    "inputs": {"meteo_data": {"radiation_db": "TEST"}}}
+
+    def read_only(*_a, **_k):
+        raise OSError("read-only file system")
+    monkeypatch.setattr(pvgis, "CACHE_FILE", pathlib.Path("no-such-dir/pvgis_cache.json"))
+    monkeypatch.setattr(pathlib.Path, "mkdir", read_only)
+    monkeypatch.setattr(pvgis.httpx, "get", lambda *a, **k: Reply())
+    first = pvgis.monthly_yield(5.0, 100.0)
+    assert first["annual_kwh_per_kwp"] == 1200.0
+    monkeypatch.setattr(pvgis.httpx, "get", read_only)  # second time comes from memory, not the network
+    assert pvgis.monthly_yield(5.0, 100.0) == first
