@@ -1,4 +1,5 @@
 "use client";
+import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
@@ -27,7 +28,7 @@ export default function Nav() {
     <header className="print:hidden sticky top-0 z-30 border-b border-slate-200 bg-white/90 backdrop-blur">
       <div className="mx-auto flex max-w-7xl items-center gap-6 px-4 py-3">
         <Link href="/" className="flex items-center gap-2 font-semibold text-slate-900">
-          <span className="grid h-8 w-8 place-items-center rounded-lg bg-amber-500 text-lg">☀</span>
+          <Image src="/logo.png" alt="" width={36} height={36} priority className="h-9 w-9" />
           <span>Suria<span className="text-amber-600">Johor</span></span>
         </Link>
         <nav className="hidden gap-1 md:flex">
