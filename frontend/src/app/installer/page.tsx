@@ -99,9 +99,11 @@ export default function InstallerLeads() {
   const [leads, setLeads] = useState<Lead[] | null>(null);
   const [groups, setGroups] = useState<InstallerGroup[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [company, setCompany] = useState<string | null>(null);
 
   useEffect(() => {
     if (user?.role !== "installer") return;
+    api.installers().then((all) => setCompany(all.find((i) => i.id === user.installer_id)?.name ?? null)).catch(() => {});
     api.leads().then(setLeads).catch((e) => setError(e.message));
     api.installerGroups().then(setGroups).catch(() => setGroups([]));
   }, [user]);
@@ -121,7 +123,10 @@ export default function InstallerLeads() {
   }
   return (
     <div className="mx-auto max-w-5xl space-y-4 px-4 py-10">
-      <h1 className="text-2xl font-semibold">{t("nav_leads")}</h1>
+      <div>
+        <h1 className="text-2xl font-semibold">{t("nav_leads")}</h1>
+        {company && <p className="mt-1 text-sm text-slate-600">{fill(t("leads_as"), { name: company })}</p>}
+      </div>
       {error && <ErrorBox message={error} />}
       {groups.length > 0 && (
         <section className="space-y-3">

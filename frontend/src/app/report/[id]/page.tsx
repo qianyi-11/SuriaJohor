@@ -263,10 +263,11 @@ function ReportView() {
                 <span className="font-medium">{m.name}</span>
                 {m.seda_registered && <Badge tone="green">{t("seda_badge")}</Badge>}
                 {m.is_sample && <Badge tone="amber">{t("sample_badge")}</Badge>}
-                <span className="text-sm text-slate-500">★ {m.rating.toFixed(1)}</span>
+                {m.rating > 0 && <span className="text-sm text-slate-500">★ {m.rating.toFixed(1)}</span>}
                 <span className="ml-auto text-sm font-semibold text-slate-700">{m.match_score}% match</span>
               </div>
               <p className="mt-1 text-sm text-slate-600">{m.match_reasons.join(" · ")}</p>
+              {m.description && <p className="mt-1 text-xs text-slate-500">{m.description}</p>}
               {sent.includes(m.id) ? (
                 <p className="mt-2 text-sm font-medium text-emerald-600">✓ {t("rep_quote_sent")} · <a href="#track" className="underline hover:text-emerald-800">{t("rep_track")}</a></p>
               ) : open === m.id ? (
@@ -280,6 +281,7 @@ function ReportView() {
             </div>
           ))}
         </div>
+        {matches.length > 0 && <p className="mt-2 text-xs text-slate-500">{t("q_demo_note")}</p>}
       </Card>
 
       <details className="rounded-2xl border border-slate-200 bg-white p-5 text-sm">

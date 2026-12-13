@@ -126,3 +126,44 @@ def test_money_back_chart_matches_each_option():
         assert len(t["cashflow_rm"]) == 13  # a tenant's line stops when the lease ends
         assert abs(sum(t["cashflow_rm"]) - t["lifetime_rm"]) <= 13
     assert option(owner, "buy")["cashflow_rm"][0] < 0  # cash is paid on day one
+
+
+def test_owners_see_the_gita_tax_deadline_and_lessees_do_not():
+    _, c = run()
+    assert status(option(c, "buy"), "gita") == "ok"
+    assert status(option(c, "loan"), "gita") == "ok"
+    assert status(option(c, "lease"), "gita") is None
+    assert "31 Dec 2026" in next(x["text"] for x in option(c, "buy")["checks"] if x["id"] == "gita")
+
+
+def test_supabase_address_uses_installed_driver():
+    from app.db import normalize_url
+    assert normalize_url("postgresql://u:p@h:5432/postgres") == "postgresql+psycopg://u:p@h:5432/postgres"
+    assert normalize_url("postgres://u:p@h/db") == "postgresql+psycopg://u:p@h/db"
+    assert normalize_url("postgresql+psycopg://u:p@h/db") == "postgresql+psycopg://u:p@h/db"
+    assert normalize_url("sqlite:///./suriajohor.db") == "sqlite:///./suriajohor.db"
+
+
+def test_solar_data_still_works_when_the_disk_is_read_only(monkeypatch):
+    """Vercel's disk is read-only, so the PVGIS cache file can't be saved there."""
+    import pathlib
+
+    from app.services import pvgis
+
+    class Reply:
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return {"outputs": {"monthly": {"fixed": [{"E_m": 100.0}] * 12}, "totals": {"fixed": {"E_y": 1200.0}}},
+                    "inputs": {"meteo_data": {"radiation_db": "TEST"}}}
+
+    def read_only(*_a, **_k):
+        raise OSError("read-only file system")
+    monkeypatch.setattr(pvgis, "CACHE_FILE", pathlib.Path("no-such-dir/pvgis_cache.json"))
+    monkeypatch.setattr(pathlib.Path, "mkdir", read_only)
+    monkeypatch.setattr(pvgis.httpx, "get", lambda *a, **k: Reply())
+    first = pvgis.monthly_yield(5.0, 100.0)
+    assert first["annual_kwh_per_kwp"] == 1200.0
+    monkeypatch.setattr(pvgis.httpx, "get", read_only)  # second time comes from memory, not the network
+    assert pvgis.monthly_yield(5.0, 100.0) == first

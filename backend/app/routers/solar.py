@@ -21,7 +21,7 @@ from ..services.bill_reader import SUPPORTED_MEDIA, BillReadError, read_bill
 from ..services.usage_guard import QuotaExceeded, consume
 
 router = APIRouter()
-MAX_UPLOAD_BYTES = 8 * 1024 * 1024
+MAX_UPLOAD_BYTES = 4 * 1024 * 1024  # Vercel refuses requests above 4.5 MB
 
 
 # ---------- bills ----------
@@ -55,7 +55,7 @@ def read_bill_upload(file: UploadFile = File(...), db: Session = Depends(get_db)
         raise HTTPException(422, "Upload a photo (JPG or PNG) or a PDF.")
     content = file.file.read(MAX_UPLOAD_BYTES + 1)
     if len(content) > MAX_UPLOAD_BYTES:
-        raise HTTPException(413, "File too large (max 8 MB)")
+        raise HTTPException(413, "File too large (max 4 MB)")
     s = get_settings()
     if s.anthropic_api_key:
         try:
@@ -181,29 +181,50 @@ def list_policies():
 # ---------- installers ----------
 @router.get("/installers", response_model=list[InstallerOut], tags=["installers"])
 def list_installers(db: Session = Depends(get_db)):
-    return db.scalars(select(Installer).order_by(Installer.rating.desc())).all()
+    # Sample installers stay in the database for old demo quotes, but are no longer offered.
+    return db.scalars(select(Installer).where(Installer.is_sample.is_(False)).order_by(Installer.name)).all()
+
+
+# Johor districts that share a border, for "is the installer's office nearby?".
+NEXT_DOOR = {
+    "Johor Bahru": ("Kulai", "Kota Tinggi", "Pontian"),
+    "Kulai": ("Johor Bahru", "Kota Tinggi", "Pontian", "Kluang"),
+    "Batu Pahat": ("Kluang", "Muar", "Pontian"),
+    "Kluang": ("Kulai", "Batu Pahat", "Kota Tinggi", "Mersing", "Segamat", "Muar", "Pontian"),
+}
 
 
 @router.get("/reports/{public_id}/matches", response_model=list[MatchOut], tags=["installers"])
 def match_installers(public_id: str, db: Session = Depends(get_db)):
-    """Rank installers for this project: area served, system size, track record, SEDA status."""
+    """Rank installers for this project from facts we can source (100 points):
+    - office nearby: 40 same district, 30 next-door district, 10 elsewhere in Johor;
+    - proven Johor factory work: up to 30, full marks at 1 MWp or more of named jobs;
+    - SEDA registered: 20;
+    - right size: 10 if its named jobs are at least this big, or its published size range fits.
+    Installers whose published size range does not fit are left out."""
     r = _report(db, public_id)
     park = db.get(Park, r.building.park_id) if r.building.park_id else None
     district = park.district if park else "Johor Bahru"
     kwp = r.recommended_kwp
     out = []
-    for i in db.scalars(select(Installer)).all():
+    for i in db.scalars(select(Installer).where(Installer.is_sample.is_(False))).all():
         if not (i.min_kwp <= kwp <= i.max_kwp):
             continue
-        reasons = []
-        local = district in i.service_districts
-        if local:
-            reasons.append(f"Serves {district}")
+        local = i.district == district
+        near = district in NEXT_DOOR.get(i.district, ())
+        reasons = [f"Johor office in {i.district}" + (" (your district)" if local else " (next door)" if near else "")]
         if i.seda_registered:
             reasons.append("SEDA registered PV service provider")
-        reasons.append(f"{i.projects_completed} projects, {i.installed_kwp:,.0f} kWp installed")
-        score = (0.35 * (i.rating / 5) + 0.25 * (1 if local else 0.3)
-                 + 0.25 * min(math.log10(i.projects_completed + 1) / 2.5, 1) + 0.15 * (1 if i.seda_registered else 0))
+        if i.projects_completed:
+            jobs = f"{i.projects_completed} named Johor factory job" + ("s" if i.projects_completed > 1 else "")
+            reasons.append(jobs + (f", {i.installed_kwp:,.0f} kWp" if i.installed_kwp else ""))
+        proven = max(0.3, min(i.installed_kwp / 1000, 1.0)) if i.projects_completed else 0.0
+        right_size = i.installed_kwp >= kwp or i.max_kwp < 100_000
+        if right_size:
+            reasons.append("Has done jobs this size" if i.installed_kwp >= kwp else
+                           f"Takes {i.min_kwp:,.0f}-{i.max_kwp:,.0f} kWp systems")
+        score = ((0.40 if local else 0.30 if near else 0.10) + 0.30 * proven
+                 + (0.20 if i.seda_registered else 0) + (0.10 if right_size else 0))
         out.append(MatchOut(**InstallerOut.model_validate(i).model_dump(), match_score=round(score * 100),
                             match_reasons=reasons))
     out.sort(key=lambda m: m.match_score, reverse=True)
@@ -349,7 +370,12 @@ def dashboard(db: Session = Depends(get_db)):
                               .where(Building.park_id == p.id)) or 0
         parks.append({"slug": p.slug, "name": p.name, "district": p.district, "lat": p.lat, "lng": p.lng,
                       "reports": n_reports, **pot})
-    tariff_mix = dict(db.execute(select(Bill.tariff_code, func.count(Bill.id)).group_by(Bill.tariff_code)).all())
+    # Every report has a tariff, whether the bill was uploaded or typed in by hand.
+    tariff_mix: dict[str, int] = {}
+    for inputs in db.scalars(select(Report.inputs)).all():
+        code = (inputs or {}).get("tariff_code")
+        if code:
+            tariff_mix[code] = tariff_mix.get(code, 0) + 1
     return {
         # What has happened on SuriaJohor so far, from roof to signed project.
         "steps": [
