@@ -134,3 +134,11 @@ def test_owners_see_the_gita_tax_deadline_and_lessees_do_not():
     assert status(option(c, "loan"), "gita") == "ok"
     assert status(option(c, "lease"), "gita") is None
     assert "31 Dec 2026" in next(x["text"] for x in option(c, "buy")["checks"] if x["id"] == "gita")
+
+
+def test_supabase_address_uses_installed_driver():
+    from app.db import normalize_url
+    assert normalize_url("postgresql://u:p@h:5432/postgres") == "postgresql+psycopg://u:p@h:5432/postgres"
+    assert normalize_url("postgres://u:p@h/db") == "postgresql+psycopg://u:p@h/db"
+    assert normalize_url("postgresql+psycopg://u:p@h/db") == "postgresql+psycopg://u:p@h/db"
+    assert normalize_url("sqlite:///./suriajohor.db") == "sqlite:///./suriajohor.db"
