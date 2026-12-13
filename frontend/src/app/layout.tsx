@@ -24,7 +24,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
             <Nav />
           </Suspense>
           <main className="flex-1">{children}</main>
-          <footer className="border-t border-slate-200 bg-white py-4 text-center text-xs text-slate-500">
+          <footer className="print:hidden border-t border-slate-200 bg-white py-4 text-center text-xs text-slate-500">
             SuriaJohor · Johor Innovation Challenge · Map data © OpenStreetMap contributors · Solar yield: PVGIS (EU JRC)
           </footer>
         </Providers>

@@ -5,6 +5,12 @@
   --font-mono: var(--font-geist-mono);
 }
 
+@page { size: A4; margin: 12mm; }
+@media print {
+  body { background: #fff; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  details > summary { list-style: none; }
+}
+
 body {
   font-family: var(--font-geist-sans), system-ui, sans-serif;
 }
