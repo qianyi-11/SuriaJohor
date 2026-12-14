@@ -101,7 +101,7 @@ export interface Installer {
   projects_completed: number; installed_kwp: number; min_kwp: number; max_kwp: number; service_districts: string[];
   description: string; is_sample: boolean;
 }
-export interface Match extends Installer { match_score: number; match_reasons: string[] }
+export interface Match extends Installer { match_score: number; match_reasons: string[]; is_demo?: boolean }
 /** From quote request to switch-on, as a Malaysian installer runs a commercial solar job. */
 export const PROJECT_STEPS = ["requested", "site_survey", "proposal", "signed", "atap_submitted", "atap_approved",
   "installing", "switched_on"] as const;
