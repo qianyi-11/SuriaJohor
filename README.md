@@ -302,8 +302,8 @@ Windows: if App Control blocks SQLAlchemy, run `set DISABLE_SQLALCHEMY_CEXT=1`, 
 
 | Name | Role |
 |---|---|
-| **[Name 1]** | [Role] |
-| **[Name 2]** | [Role] |
-| **[Name 3]** | [Role] |
+| **Lee Qian Yi** | Full-stack Developer |
+| **Lee Le Xuan** | UI/UX & Product Designer |
+| **Cheong Zhi Qi** | Business Analyst |
 
 <sub>Roof outlines © OpenStreetMap contributors (ODbL) · Basemap: OpenFreeMap · Solar yield: PVGIS © European Union (JRC) · Tariffs and rules from TNB, the Energy Commission, SEDA and MGTC, checked December 2026 · Installer facts from SEDA's 2026 register and each company's own website or news.</sub>
