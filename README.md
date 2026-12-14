@@ -1,83 +1,259 @@
-# SuriaJohor ☀
+<p align="left">
+  <img src="frontend/public/logo.png" alt="SuriaJohor logo" width="96" />
+</p>
 
-**AI roof scans, solar savings reports and a local installer marketplace for SMEs in Johor's industrial parks.**
-Johor Innovation Challenge · Problem Statement 2: Renewable Energy Adoption Pathway.
+# SuriaJohor · Product Datasheet
 
-> How might we help increase renewable energy adoption amongst businesses in Johor?
+**A free web app that turns any Johor factory roof into a solar plan, a price and an installer, in minutes.**
 
-SuriaJohor answers the three blockers in the brief:
+```
+┌──────────────────────────────────────────────────────────────────────┐
+│  MODEL        SuriaJohor                                             │
+│  TYPE         Web app · no install · no sign-up for factory owners   │
+│  RATED FOR    SMEs in Johor's industrial parks                       │
+│  LANGUAGES    English · Bahasa Melayu · 中文                         │
+│  STATUS       ● Live at suria-johor.vercel.app                       │
+│  BUILT FOR    Johor Innovation Challenge 2026 · Problem Statement 2  │
+└──────────────────────────────────────────────────────────────────────┘
+```
 
-| Blocker in the brief | What SuriaJohor does |
+## ▶ Demo video
+
+### [Watch the 3-minute demo](https://www.youtube.com/watch?v=REPLACE_ME) · [Open the live app](https://suria-johor.vercel.app)
+
+![The SuriaJohor 3D roof designer](docs/images/design.png)
+
+---
+
+## ⚠️ Problem statement
+
+> **Problem Statement 2 · Renewable Energy Adoption Pathway**
+> *Focus area: Green Economy & Renewable Energy*
+>
+> **Context.** Malaysia has set a target of 70% renewable energy capacity by 2050, and reaching it takes both government efforts and business adoption. In Johor, new industries are arriving and electricity demand is growing with them. Businesses already operating here have a range of renewable options, but each has to work out which one suits them. Policies keep updating, and financing has to be lined up before anyone commits. These challenges slow Johor's progress toward the national target.
+>
+> **Opportunity.** *How might we help increase renewable energy adoption amongst businesses in Johor?*
+
+### The three challenges, and how SuriaJohor answers each
+
+| Challenge in the problem statement | What it means for one factory owner | What SuriaJohor does |
+|---|---|---|
+| 🔀 **"Each has to work out which one suits them"** | Cash, loan, zero-upfront lease, self-use only (SELCO) or TNB's green tariff (GET)? Each has its own conditions. | Compares **all five** for the owner's own bill, roof and goal, ranks them, and lists **what must be true first and who must do it**. |
+| 📜 **"Policies keep updating"** | Net metering closed in 2025 and Solar ATAP replaced it. The 60% green tax allowance (GITA) needs payment by **31 Dec 2026**, and solar on its own is proposed to lose it in 2027. | A **dated policy register** with sources. Every report uses the latest rules, warns about deadlines, and **flags older reports** when a rule changes. |
+| 🏦 **"Financing has to be lined up before anyone commits"** | Will the saving cover the loan? What will the bank ask for? | Shows the **loan length where the saving covers the instalment**, a **bank document checklist**, a zero-upfront option, and a **park group quote** that lowers the price for small factories. |
+
+### How big the gap is in Johor
+
+We mapped every factory roof in four of Johor's industrial parks:
+
+| What we measured | Result |
 |---|---|
-| "Each business has to work out which option suits them" | Compares **cash, loan, zero-upfront lease, self-use solar and TNB green electricity** for the owner's own goal, and says what stops each one and who must fix it |
-| "Policies keep updating" | A dated policy register (`backend/app/services/policy.py`) with sources. When a rule changes, older reports show a warning |
-| "Financing has to be lined up before anyone commits" | Finds the loan length where the saving covers the instalment, and gives a document checklist for the bank |
+| Factory roofs we mapped in 4 industrial parks | **424** |
+| Roofs marked as having solar (OpenStreetMap) | **0** |
+| Solar those roofs could hold | **241 MWp** |
+| Electricity cost they could save | **RM176.5 million a year** |
+| CO₂ they could avoid | **239,737 tonnes a year** |
 
-The **3D roof designer** draws any of the 424 real roofs from its outline, fills it with panels, keeps clear of
-tanks and skylights, models the shade, and holds the system to the official Solar ATAP limit. It tries both panel
-directions and many grid starts and keeps the one that fits the most panels. Owners can pick the
-panel type and direction, set the roof slope, add trees and keep-out areas, measure, play the sun through the day and
-save a picture. They can also place the panels themselves: clear the roof, paint panels on or off with a brush, or drag
-a box to fill an area, and the savings are worked out from exactly those panels.
-
-The **map search** finds a roof by company name, road or place (free OpenStreetMap search), coordinates, or a link
-copied from Google Maps, and switches to the right industrial park. The same search box is on the home page. Roads and land use around the roof are real OpenStreetMap data; walls, doors and
-colours are only for looks.
-
-**Your neighbours**: each roof card shows how the roof ranks in its park for solar size, and the factory roofs within
-1 km of it: how much solar they could hold together, how many already have solar, and how many have checked their roof
-on SuriaJohor.
-
-The **untapped solar** page (`/dashboard`) shows Johor's untapped solar on real roofs, park by park: a bubble map,
-a ranked list with MWp, RM saving and CO₂ for each park, and what has happened on SuriaJohor from roof to signed
-project. Click a park to open it on the map. "Where projects are now" counts projects at each step, so you can see
-where they get stuck, for example waiting for ATAP approval.
-
-**Track my project**: after a quote request, the SME's report shows an 8-step tracker, like a parcel tracker:
-quote requested → site survey → final proposal → contract signed → ATAP submitted → ATAP approved → installing →
-switched on. The installer moves the project on from their page (`/installer`), with an optional note, and each step
-keeps its date. The SME's view never shows contact details. Older quote requests (new/contacted/quoted/won/lost) are
-moved to the nearest step once, when the backend starts.
-
-**Park group buying**: factories in the same park join one group quote from their report. Installers see the group's
-roof sizes (never names or contacts) and send one price per kWp for all of them. A factory that accepts a price sends
-that installer a normal quote request, which then shows in Track my project. The saving shown is honest: it uses the
-same price bands as every report, so a bigger total order falls into a cheaper band (for example RM2,600/kWp alone
-for a 150 kWp roof, RM2,300/kWp as part of a 450 kWp group). Roofs already over 1 MWp gain nothing from the band.
-For the demo, `python -m scripts.demo_group` adds 4 small sample factories to the Senai Airport City group (marked
-as samples; running it again adds nothing).
-
-## What's inside
-
-```
-frontend/   Next.js 16 + Tailwind + MapLibre (free OpenFreeMap basemap) — EN / BM / 中文
-backend/    FastAPI + SQLAlchemy (SQLite locally, Supabase Postgres in production)
-  app/services/savings.py      Solar savings engine (plain maths, unit-tested)
-  app/services/pathways.py     Which option suits this business, and what must happen first
-  app/services/policy.py       Dated policy register with sources
-  app/services/roof.py         Roof potential: Google Solar API → footprint fallback
-  app/services/bill_reader.py  Claude reads TNB bill photos/PDFs (structured output)
-  app/services/pvgis.py        Solar yield per location from PVGIS (free)
-  app/services/usage_guard.py  Hard daily cap on paid APIs
-  app/tariffs.py               All tariff / cost assumptions with sources
-  ../frontend/src/lib/roof.ts  Panel layout and shade for any roof shape (plain maths, unit-tested)
-  ../frontend/src/lib/scenery.ts  Sky, ground, buildings and objects for the 3D view (all painted in code)
-  scripts/seed.py              Loads parks, 618 real OpenStreetMap outlines (134 homes and 60 storage tanks are hidden), installers, demo users
+```mermaid
+xychart-beta
+    title "Untapped rooftop solar per park (MWp)"
+    x-axis ["Pasir Gudang", "Senai Airport City", "Tanjung Langsat", "Senai 3 & 4"]
+    y-axis "MWp" 0 --> 110
+    bar [101.1, 86.0, 40.7, 13.3]
 ```
 
+### Two more things we found
+
+- 🧩 **No one joins the pieces up.** SEDA, TNB, the Energy Commission, the tax office and the banks each hold one piece of the answer, but nobody puts them together for one factory.
+- 🚧 **Hidden caps.** Solar ATAP limits a system to the factory's maximum demand (and 1 MW AC). Owners usually find out only when a quote comes back. SuriaJohor shows it on the first report.
+
+The result: owners wait, and keep overpaying TNB. Every roof that stays empty slows Johor down on the way to the national 70% target.
+
+---
+
+## 🔧 What it does
+
+**Input:** a roof and a TNB bill. **Output:** a full solar plan and a tracked installation.
+
+| Input | → | Output |
+|---|:---:|---|
+| Click a roof on the map, or paste a Google Maps link | → | Roof size, solar potential, rank in the park |
+| Upload a TNB bill photo or PDF | → | Tariff, kWh and maximum demand, read by AI |
+| Pick a goal: save most, pay nothing upfront, or go green fast | → | Best system size, saving, payback, CO₂ |
+| Draw on the roof in 3D | → | Exact panel layout, shade loss, report updated |
+| Say if you own or rent, and your cash budget | → | Every way to pay, with what must happen first and who does it |
+| Request a quote | → | Matched SEDA-registered installers, and a step-by-step tracker |
+
+### The full loop
+
+```mermaid
+stateDiagram-v2
+    direction LR
+    [*] --> Roof: open the map
+    Roof --> Bill: click my roof
+    Bill --> Report: AI reads the bill
+    Report --> Design3D: change the design
+    Design3D --> Report: update my report
+    Report --> Quote: request a quote
+    Report --> Group: join the park group
+    Group --> Quote: accept a group price
+    Quote --> Tracker
+    state Tracker {
+        direction LR
+        Requested --> Survey
+        Survey --> Proposal
+        Proposal --> Signed
+        Signed --> ATAP_submitted
+        ATAP_submitted --> ATAP_approved
+        ATAP_approved --> Installing
+        Installing --> Switched_on
+    }
+    Tracker --> [*]
 ```
-Browser ──► Next.js frontend ──► FastAPI backend ──► Database (SQLite / Supabase Postgres)
-                                     ├─► Google Solar API   (roof scan, daily-capped, cached per roof)
-                                     ├─► Claude API         (bill reading)
-                                     └─► PVGIS              (solar yield, cached per area)
+
+---
+
+## 📋 Component list
+
+| | Component | What it gives the owner |
+|---|---|---|
+| 🗺️ | **Solar map** | 424 real factory roofs, coloured by potential. Search by company, road or Google Maps link. |
+| 🏘️ | **Neighbours card** | Your roof's rank in the park, and the solar within 1 km of you. |
+| 🧾 | **AI bill reader** | Claude reads the TNB bill, so nothing is typed by hand. |
+| 📊 | **Solar report** | Size, monthly saving, payback, CO₂, and the Solar ATAP limit spelled out. |
+| 🧊 | **3D roof designer** | Real roof outline. Panels, tanks, air-con units, skylights, trees, shade through the day, real wall lengths, save as picture. |
+| 💳 | **Ways to pay** | Cash, loan, lease, self-use and TNB green tariff, ranked for your goal. |
+| 🏦 | **Loan check** | Loan lengths where the saving covers the instalment, and the bank's document list. |
+| 📈 | **Money-back chart** | The year each option pays for itself. |
+| 🌱 | **ESG card** | CO₂, clean MWh and solar share, ready for customer reports. |
+| 🤝 | **Park group quote** | Neighbours order together and fall into a cheaper price band. |
+| 🔧 | **Installer match** | SEDA-registered installers scored on facts, not ads. |
+| 📍 | **Project tracker** | 8 steps from quote to switch-on, updated by the installer. |
+| 📂 | **My reports** | Your reports and quotes, kept in your browser. No account. |
+| 🏛️ | **Untapped solar** | The state's view: solar waiting per park, and where projects get stuck. |
+
+![A SuriaJohor solar report with the project tracker](docs/images/report.png)
+
+---
+
+## 🔀 Operating modes
+
+Switch with **View as** at the top right of the live app. One click, no password.
+
+| Mode | Who | Can do |
+|---|---|---|
+| 🏭 **Factory owner** | SME owner or manager | Everything in the component list. Default mode. |
+| 🔧 **Installer** | Solar company | See leads, move each project to its next step, send a price to a park group. |
+| 🏛️ **Government** | State officer | See untapped solar per park and where projects stall. |
+
+![Johor's untapped solar page](docs/images/dashboard.png)
+
+---
+
+## 💳 Ways to pay, on one chart
+
+Every report ranks five options. For the sample steel workshop on the live site, they fall like this:
+
+```mermaid
+quadrantChart
+    title Upfront cash vs. 25-year gain (sample steel workshop)
+    x-axis "Low upfront cash" --> "High upfront cash"
+    y-axis "Low 25-year gain" --> "High 25-year gain"
+    quadrant-1 "Pay first, gain most"
+    quadrant-2 "Best of both"
+    quadrant-3 "Easy start, small gain"
+    quadrant-4 "Avoid"
+    "Bank loan": [0.1, 0.85]
+    "Cash": [0.9, 0.95]
+    "Self-use only": [0.9, 0.8]
+    "Zero-upfront lease": [0.1, 0.3]
+    "TNB green tariff": [0.05, 0.05]
 ```
 
-Live API documentation: **http://localhost:8000/docs** (auto-generated by FastAPI).
+<sub>Positions are approximate, read from that report. The green tariff costs a little each year but needs no panels at all.</sub>
 
-## Run it locally
+---
 
-Backend (Python 3.12):
+## 🔌 Wiring diagram
 
+```mermaid
+flowchart TB
+    user(["👤 Owner · Installer · Officer"])
+    subgraph vercel1["Vercel"]
+        web["Website<br/>Next.js 16 · React 19 · Tailwind 4<br/>MapLibre map · Three.js 3D"]
+    end
+    subgraph vercel2["Vercel · Tokyo"]
+        api["API · FastAPI · Python 3.12"]
+        eng["Savings engine"]
+        pay["Ways-to-pay checks"]
+        pol["Policy register"]
+    end
+    db[("Supabase Postgres")]
+    claude["Claude API"]
+    pvgis["PVGIS sunlight"]
+    osm["OpenStreetMap roofs<br/>OpenFreeMap basemap"]
+
+    user --> web --> api
+    api --- eng & pay & pol
+    api --> db
+    api -- "TNB bill" --> claude
+    api -- "roof location" --> pvgis
+    web --> osm
+```
+
+---
+
+## 📐 Performance and test results
+
+| Test | Result |
+|---|---|
+| Bill model vs. a real Aug 2026 TNB medium-voltage bill (RM90,517.60) | within **1%** |
+| AI bill reading on a test bill | tariff, kWh, maximum demand, total and fuel adjustment read **exactly** |
+| Backend tests (pytest) | **57 passing** |
+| Frontend tests, TypeScript, ESLint, production build | **16 passing**, all clean |
+| Automatic checks | GitHub Actions on every pull request |
+| Sample report: steel workshop, 245 kWp | **RM13,327 / month** saved, **3.7-year** payback, **245 t** CO₂ a year |
+
+---
+
+## 🌡️ Operating conditions and limits
+
+Honest about what is real and what is assumed:
+
+| ✅ Real | ⚙️ Assumed (and shown on every report) | 🧪 Sample (and labelled) |
+|---|---|---|
+| Roof outlines and roads (OpenStreetMap) | Building heights | Projects on the tracker |
+| Sunlight per spot (PVGIS) | Price per kWp, loan and lease terms | "Sample Installer A to F" |
+| TNB RP4 tariffs, Solar ATAP, GITA, SELCO, GET rules | Maximum demand, if the bill doesn't show it | Group quote neighbours |
+| Real installers from SEDA's 2026 register | Roof size from the outline (not a site visit) | |
+
+- Quote requests are saved in SuriaJohor only. **Real installers are not contacted** in this prototype.
+- Contact details go only to the installer a factory picks. Group quotes show roof sizes, never names.
+- Hosting and database run on free plans. AI bill reading is capped at 60 a day.
+
+---
+
+## 📜 Compliance: the rules inside
+
+Every rule is dated and sourced in [`backend/app/services/policy.py`](backend/app/services/policy.py), and shown on the **Policies** page. When a rule changes, older reports get a warning.
+
+| Rule | Authority | What the app does with it |
+|---|---|---|
+| Solar ATAP | Energy Commission / SEDA | Caps system size at maximum demand (up to 1 MW AC), credits exports at SMP for 10 years |
+| GITA | MGTC / Ministry of Finance | Warns about the 31 Dec 2026 payment deadline |
+| SELCO | Energy Commission | Self-use-only option |
+| Green Electricity Tariff (GET) | TNB | No-panel green option |
+| RP4 business tariff | Energy Commission / TNB | Bill and saving maths |
+| GTFS | MGTC / CGC / banks | Green loan guarantee note |
+
+---
+
+## 🧰 Installation
+
+<details>
+<summary><b>Run it on your own computer</b></summary>
+
+**API** (Python 3.12):
 ```powershell
 cd backend
 python -m venv .venv
@@ -87,12 +263,7 @@ copy .env.example .env
 .venv\Scripts\python -m uvicorn app.main:app --port 8000
 ```
 
-> On this Windows machine, App Control blocks SQLAlchemy's compiled extensions. If `import sqlalchemy`
-> fails with "An Application Control policy has blocked this file", reinstall it as pure Python:
-> `set DISABLE_SQLALCHEMY_CEXT=1` then `.venv\Scripts\python -m pip install --force-reinstall --no-deps --no-binary sqlalchemy sqlalchemy==2.1.9`
-
-Frontend (Node 20+):
-
+**Website** (Node 20+):
 ```powershell
 cd frontend
 npm install
@@ -100,47 +271,39 @@ copy .env.example .env.local
 npm run dev
 ```
 
-Open http://localhost:3000.
+Open http://localhost:3000. API docs: http://localhost:8000/docs.
 
-### Demo accounts
+| Optional key (`backend/.env`) | Turns on |
+|---|---|
+| `ANTHROPIC_API_KEY` | AI bill reading (`CLAUDE_DAILY_CAP`, default 60 a day) |
+| `GOOGLE_MAPS_API_KEY` | Google Solar API roof scans (`GOOGLE_SOLAR_DAILY_CAP`) |
+| `DATABASE_URL` | Supabase Postgres instead of SQLite |
+| `DEMO_LOGIN` | One-click View as switch (on unless `false`) |
 
-Created by the seed script; the password is `SEED_DEMO_PASSWORD` in `backend/.env.example`.
+Tests: `.venv\Scripts\python -m pytest` in `backend`, `npm test` in `frontend`.
+Deploy: [`docs/deploy-vercel.md`](docs/deploy-vercel.md) · [`docs/supabase-setup.md`](docs/supabase-setup.md).
 
-| Role | Email | Sees |
-|---|---|---|
-| SME | sme@demo.suriajohor.my | Map, reports |
-| Installer | installer@demo.suriajohor.my | Group prices for park groups, and quote requests moved on step by step to switch-on |
-| Government | gov@demo.suriajohor.my | Untapped solar page; can re-scan roofs |
+Windows: if App Control blocks SQLAlchemy, run `set DISABLE_SQLALCHEMY_CEXT=1`, then `.venv\Scripts\python -m pip install --force-reinstall --no-deps --no-binary sqlalchemy sqlalchemy==2.1.9`.
+</details>
 
-## Turning on the real services (all inside free allowances)
+---
 
-Every key is optional. Without it, that feature falls back to a safe offline mode.
+## 🔄 Planned upgrades
 
-| Key in `backend/.env` | Turns on | Cost protection |
-|---|---|---|
-| `ANTHROPIC_API_KEY` | AI bill reading (otherwise a labelled sample bill) | `CLAUDE_DAILY_CAP` (default 60/day) + prepaid credit; set a monthly limit and turn auto-reload off in the Claude Console |
-| `GOOGLE_MAPS_API_KEY` | Google Solar API roof scans (otherwise outline estimates) | `GOOGLE_SOLAR_DAILY_CAP` (default 250/day) + Google quota at 300/day + each roof scanned once |
-| `DATABASE_URL` | Supabase Postgres instead of local SQLite | Supabase free plan, no card |
+- [ ] Real installers receive and update their own leads
+- [ ] More Johor industrial parks
+- [ ] Exact roof scans from the Google Solar API
+- [ ] Bank partners for pre-approved green loans
+- [ ] WhatsApp alerts when a project moves on
 
-## How the savings are calculated
+---
 
-See `backend/app/services/savings.py` and the "How we calculated this" section on each report.
-In short: PVGIS monthly yield for the exact location, spread over daylight hours, against the
-business's load (bill kWh spread over its operating hours) for a typical weekday and weekend in
-every month. Solar used on site saves the full RP4 tariff (energy + capacity + network + AFA +
-1.6% KWTBB); surplus is credited at the average SMP under Solar ATAP, same month only. The system
-is sized for at least 70% self-use, then the best 25-year NPV is chosen. The inverter never exceeds the
-business's average maximum demand or 1,000 kW, and export credit stops after 10 years (Solar ATAP guideline,
-paragraphs 4.1, 8.3-8.5 and 14). If the bill shows no maximum demand, it is estimated and marked.
+## 🏷️ Manufacturer
 
-Assumed, not measured: building heights, 55% direct sunlight for shade, prices per kWp, loan and lease terms.
+| Name | Role |
+|---|---|
+| **[Name 1]** | [Role] |
+| **[Name 2]** | [Role] |
+| **[Name 3]** | [Role] |
 
-The bill model reproduces a real Aug 2026 TNB medium-voltage bill (RM90,517.60) within 1%
-(`backend/tests/test_savings.py`). Run the tests with `.venv\Scripts\python -m pytest` in `backend`, and
-`npm test` in `frontend`.
-
-## Data and licences
-
-- Building outlines © OpenStreetMap contributors, ODbL. Basemap: OpenFreeMap.
-- Solar yield: PVGIS © European Union (JRC).
-- Installers in the seed data are **fictional samples**, clearly labelled, until real installers sign up.
+<sub>Roof outlines © OpenStreetMap contributors (ODbL) · Basemap: OpenFreeMap · Solar yield: PVGIS © European Union (JRC) · Tariffs and rules from TNB, the Energy Commission, SEDA and MGTC, checked December 2026 · Installer facts from SEDA's 2026 register and each company's own website or news.</sub>
