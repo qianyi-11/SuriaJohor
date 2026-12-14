@@ -426,3 +426,29 @@ def test_the_demo_installer_login_points_at_a_sample_installer_not_a_real_one(cl
         add_real_installers(db)
         demo = db.scalar(select(User).where(User.email == "installer@demo.suriajohor.my"))
         assert db.get(Installer, demo.installer_id).name == DEMO_INSTALLER
+
+
+def test_a_demo_quote_reaches_view_as_installer_and_its_status_shows_on_the_report(client, monkeypatch):
+    park_with_roofs(1)  # also adds a sample "Sun Co" (id 1)
+    with next(app.dependency_overrides[get_db]()) as db:
+        db.add(Installer(id=2, name="Local Co", district="Kulai", seda_registered=True, is_sample=False))
+        db.add(User(email="installer@demo.suriajohor.my", name="Demo Installer", role="installer",
+                    password_hash="x", installer_id=1))
+        db.commit()
+    rep = small_report(client, 21)
+
+    # The demo account comes last, unranked and marked, after the real matches.
+    m = client.get(f"/reports/{rep}/matches").json()
+    assert [(i["name"], i["is_demo"]) for i in m] == [("Local Co", False), ("Sun Co", True)]
+
+    q = client.post("/quotes", json={"report_public_id": rep, "installer_id": 1, "contact_name": "Ali",
+                                     "contact_phone": "0123456789"}).json()
+    token = client.post("/auth/demo", json={"role": "installer"}).json()["access_token"]
+    headers = {"Authorization": f"Bearer {token}"}
+    assert [lead["id"] for lead in client.get("/installer/leads", headers=headers).json()] == [q["id"]]
+    client.patch(f"/quotes/{q['id']}", json={"status": "site_survey"}, headers=headers)
+    assert client.get(f"/reports/{rep}/projects").json()[0]["status"] == "site_survey"
+
+    # With demo login off, owners only ever see real installers.
+    monkeypatch.setattr(get_settings(), "demo_login", False)
+    assert [i["name"] for i in client.get(f"/reports/{rep}/matches").json()] == ["Local Co"]

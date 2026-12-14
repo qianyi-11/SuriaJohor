@@ -201,6 +201,7 @@ class InstallerOut(Orm):
 class MatchOut(InstallerOut):
     match_score: float
     match_reasons: list[str]
+    is_demo: bool = False  # the "View as Installer" demo account, shown after the real matches
 
 
 class QuoteIn(BaseModel):

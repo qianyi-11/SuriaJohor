@@ -1,5 +1,5 @@
 "use client";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
 import { api } from "@/lib/api";
@@ -8,12 +8,15 @@ import { useI18n } from "@/lib/i18n";
 
 type View = "owner" | "installer" | "gov";
 const HOME: Record<View, string> = { owner: "/map", installer: "/installer", gov: "/dashboard" };
+// The report a factory owner was on, so switching back to "Factory owner" returns to it (and its tracker).
+const LAST_OWNER_REPORT = "sj_last_owner_report";
 
 /** "View as" switch: try SuriaJohor as a factory owner (no login), an installer or a state officer, in one click. */
 export default function RoleSwitch({ onDone, className = "" }: { onDone?: () => void; className?: string }) {
   const { t } = useI18n();
   const { user, demoLogin, logout } = useAuth();
   const router = useRouter();
+  const pathname = usePathname();
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
   const view: View = user?.role === "installer" ? "installer" : user?.role === "gov" ? "gov" : "owner";
@@ -24,9 +27,11 @@ export default function RoleSwitch({ onDone, className = "" }: { onDone?: () => 
     setFailed(false);
     setBusy(true);
     try {
+      if (view === "owner" && pathname.startsWith("/report/")) sessionStorage.setItem(LAST_OWNER_REPORT, pathname);
       if (next === "owner") logout();
       else await demoLogin(next);
-      router.push(HOME[next]);
+      const back = next === "owner" ? sessionStorage.getItem(LAST_OWNER_REPORT) : null;
+      router.push(back ? `${back}#track` : HOME[next]);
       onDone?.();
     } catch {
       setFailed(true);

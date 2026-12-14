@@ -54,7 +54,12 @@ function ProjectsCard({ projects }: { projects: Project[] }) {
   const { t } = useI18n();
   return (
     <Card className="ring-2 ring-emerald-200">
-      <h2 className="font-semibold">{t("pt_title")}</h2>
+      <div className="flex items-center gap-2">
+        <h2 className="font-semibold">{t("pt_title")}</h2>
+        <span className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-700">
+          <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-500" aria-hidden />{t("pt_live")}
+        </span>
+      </div>
       <p className="mt-1 text-sm text-slate-600">{t("pt_intro")}</p>
       <div className="mt-4 divide-y divide-slate-100">
         {projects.map((p) => (
@@ -145,6 +150,14 @@ function ReportView() {
     window.addEventListener("focus", load);
     return () => { document.removeEventListener("visibilitychange", onShow); window.removeEventListener("focus", load); };
   }, [id, loadProjects]);
+
+  // Live: while a project is being tracked, show the installer's new step within a few seconds.
+  const tracking = projects.length > 0;
+  useEffect(() => {
+    if (!tracking) return;
+    const timer = setInterval(() => { if (document.visibilityState === "visible") loadProjects(); }, 5000);
+    return () => clearInterval(timer);
+  }, [tracking, loadProjects]);
 
   // No login: this browser keeps the report in "My reports" so the SME can come back to it.
   useEffect(() => { if (report) rememberReport(report.public_id); }, [report]);
@@ -258,16 +271,24 @@ function ReportView() {
         <div className="mt-3 divide-y divide-slate-100">
           {matches.length === 0 && <p className="text-sm text-slate-500">—</p>}
           {matches.map((m) => (
-            <div key={m.id} className="py-4">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="font-medium">{m.name}</span>
-                {m.seda_registered && <Badge tone="green">{t("seda_badge")}</Badge>}
-                {m.is_sample && <Badge tone="amber">{t("sample_badge")}</Badge>}
-                {m.rating > 0 && <span className="text-sm text-slate-500">★ {m.rating.toFixed(1)}</span>}
-                <span className="ml-auto text-sm font-semibold text-slate-700">{m.match_score}% match</span>
-              </div>
-              <p className="mt-1 text-sm text-slate-600">{m.match_reasons.join(" · ")}</p>
-              {m.description && <p className="mt-1 text-xs text-slate-500">{m.description}</p>}
+            <div key={m.id} className={m.is_demo ? "my-2 rounded-xl border border-dashed border-sky-300 bg-sky-50/60 px-4 py-4" : "py-4"}>
+              {m.is_demo ? (<>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-medium">{t("demo_installer")}</span>
+                  <Badge tone="blue">{t("demo_badge")}</Badge>
+                </div>
+                <p className="mt-1 text-sm text-slate-600">{t("demo_installer_hint")}</p>
+              </>) : (<>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-medium">{m.name}</span>
+                  {m.seda_registered && <Badge tone="green">{t("seda_badge")}</Badge>}
+                  {m.is_sample && <Badge tone="amber">{t("sample_badge")}</Badge>}
+                  {m.rating > 0 && <span className="text-sm text-slate-500">★ {m.rating.toFixed(1)}</span>}
+                  <span className="ml-auto text-sm font-semibold text-slate-700">{m.match_score}% match</span>
+                </div>
+                <p className="mt-1 text-sm text-slate-600">{m.match_reasons.join(" · ")}</p>
+                {m.description && <p className="mt-1 text-xs text-slate-500">{m.description}</p>}
+              </>)}
               {sent.includes(m.id) ? (
                 <p className="mt-2 text-sm font-medium text-emerald-600">✓ {t("rep_quote_sent")} · <a href="#track" className="underline hover:text-emerald-800">{t("rep_track")}</a></p>
               ) : open === m.id ? (

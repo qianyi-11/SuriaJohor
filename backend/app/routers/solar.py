@@ -7,7 +7,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
 from .. import tariffs
-from ..auth import bill_token_matches, create_bill_token, current_user_optional, require_role
+from ..auth import DEMO_ACCOUNTS, bill_token_matches, create_bill_token, current_user_optional, require_role
 from ..config import get_settings
 from ..db import get_db
 from ..models import (CLOSED, PROJECT_STEPS, ApiUsage, Bill, Building, GroupMember, GroupOffer, Installer, Park,
@@ -228,7 +228,22 @@ def match_installers(public_id: str, db: Session = Depends(get_db)):
         out.append(MatchOut(**InstallerOut.model_validate(i).model_dump(), match_score=round(score * 100),
                             match_reasons=reasons))
     out.sort(key=lambda m: m.match_score, reverse=True)
-    return out[:5]
+    out = out[:5]
+    demo = _demo_installer(db)
+    if demo is not None:
+        # Not ranked: it's there so a demo can request a quote, then "View as Installer" to receive it.
+        out.append(MatchOut(**InstallerOut.model_validate(demo).model_dump(), match_score=0,
+                            match_reasons=["Demo account: request a quote, then switch to View as Installer"],
+                            is_demo=True))
+    return out
+
+
+def _demo_installer(db: Session) -> Installer | None:
+    """The installer the "View as Installer" demo login works for, while demo login is on."""
+    if not get_settings().demo_login:
+        return None
+    user = db.scalar(select(User).where(User.email == DEMO_ACCOUNTS["installer"]))
+    return db.get(Installer, user.installer_id) if user is not None and user.installer_id else None
 
 
 # ---------- quote requests ----------
