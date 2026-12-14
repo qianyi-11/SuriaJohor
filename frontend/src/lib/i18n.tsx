@@ -6,6 +6,7 @@ export type Lang = "en" | "ms" | "zh";
 const en = {
   nav_map: "Solar Map", nav_report: "Get my report", nav_installers: "Installers", nav_dashboard: "Untapped solar",
   nav_leads: "My leads", nav_login: "Log in", nav_logout: "Log out",
+  view_as: "View as", role_owner: "Factory owner", role_installer: "Installer", role_gov: "Government", role_failed: "Couldn't switch. Try again.",
   hero_tag: "Johor Innovation Challenge · Renewable Energy Adoption Pathway",
   hero_title: "Is your factory roof ready for solar?",
   hero_sub: "SuriaJohor scans every factory roof in Johor's industrial parks, reads your TNB bill with AI, and shows the scheme, savings and payback that fit your business — then connects you to a vetted local installer.",
@@ -294,6 +295,7 @@ type Dict = typeof en;
 const ms: Dict = {
   nav_map: "Peta Solar", nav_report: "Dapatkan laporan", nav_installers: "Pemasang", nav_dashboard: "Solar belum diguna",
   nav_leads: "Petunjuk saya", nav_login: "Log masuk", nav_logout: "Log keluar",
+  view_as: "Lihat sebagai", role_owner: "Pemilik kilang", role_installer: "Pemasang", role_gov: "Kerajaan", role_failed: "Tidak dapat bertukar. Cuba lagi.",
   hero_tag: "Johor Innovation Challenge · Laluan Penerimagunaan Tenaga Boleh Baharu",
   hero_title: "Adakah bumbung kilang anda sedia untuk solar?",
   hero_sub: "SuriaJohor mengimbas setiap bumbung kilang di taman perindustrian Johor, membaca bil TNB anda dengan AI, dan menunjukkan skim, penjimatan dan tempoh pulangan yang sesuai — kemudian menghubungkan anda dengan pemasang tempatan yang disahkan.",
@@ -580,6 +582,7 @@ const ms: Dict = {
 const zh: Dict = {
   nav_map: "太阳能地图", nav_report: "获取报告", nav_installers: "安装商", nav_dashboard: "未开发太阳能",
   nav_leads: "我的客户", nav_login: "登录", nav_logout: "登出",
+  view_as: "查看身份", role_owner: "工厂业主", role_installer: "安装商", role_gov: "政府", role_failed: "切换失败，请重试。",
   hero_tag: "柔佛创新挑战赛 · 再生能源采用路径",
   hero_title: "您的工厂屋顶适合装太阳能吗？",
   hero_sub: "SuriaJohor 扫描柔佛工业区的每一个工厂屋顶，用 AI 读取您的 TNB 电费单，算出最适合您的计划、节省和回本期——再为您配对经过审核的本地安装商。",

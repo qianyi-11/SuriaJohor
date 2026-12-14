@@ -396,3 +396,33 @@ def test_tariff_mix_counts_typed_in_reports_too(client):
     b = bill(client)
     client.post("/reports", json={"building_id": 1, "bill_id": b["id"], "bill_token": b["access_token"]})
     assert client.get("/dashboard").json()["tariff_mix"].get("MV_TOU") == 1
+
+
+def test_view_as_signs_in_as_the_demo_installer_or_officer_in_one_click(client, monkeypatch):
+    with next(app.dependency_overrides[get_db]()) as db:
+        db.add(Installer(id=1, name="Sample Installer B (Johor Bahru)", district="Johor Bahru", is_sample=True))
+        db.add(User(email="installer@demo.suriajohor.my", name="Demo Installer", role="installer",
+                    password_hash="x", installer_id=1))
+        db.add(User(email="gov@demo.suriajohor.my", name="Demo State Officer", role="gov", password_hash="x"))
+        db.add(User(email="sme@demo.suriajohor.my", name="Demo SME", role="sme", password_hash="x"))
+        db.commit()
+    res = client.post("/auth/demo", json={"role": "installer"})
+    assert res.status_code == 200 and res.json()["user"]["installer_id"] == 1
+    headers = {"Authorization": f"Bearer {res.json()['access_token']}"}
+    assert client.get("/installer/leads", headers=headers).status_code == 200
+    assert client.post("/auth/demo", json={"role": "gov"}).json()["user"]["role"] == "gov"
+    # Only these two roles; factory owners need no login at all.
+    assert client.post("/auth/demo", json={"role": "sme"}).status_code == 422
+    monkeypatch.setattr(get_settings(), "demo_login", False)
+    assert client.post("/auth/demo", json={"role": "installer"}).status_code == 404
+
+
+def test_the_demo_installer_login_points_at_a_sample_installer_not_a_real_one(client):
+    from scripts.installers import DEMO_INSTALLER, add_real_installers
+    with next(app.dependency_overrides[get_db]()) as db:
+        db.add(Installer(name=DEMO_INSTALLER, district="Johor Bahru", is_sample=True))
+        db.add(User(email="installer@demo.suriajohor.my", name="Demo Installer", role="installer", password_hash="x"))
+        db.commit()
+        add_real_installers(db)
+        demo = db.scalar(select(User).where(User.email == "installer@demo.suriajohor.my"))
+        assert db.get(Installer, demo.installer_id).name == DEMO_INSTALLER

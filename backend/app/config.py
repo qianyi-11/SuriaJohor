@@ -23,6 +23,9 @@ class Settings(BaseSettings):
     # Auth (JWT signing secret - change in production).
     jwt_secret: str = "dev-only-change-me"
     jwt_expiry_hours: int = 24
+    # One-click "View as" switch for judges and demos: signs in as a demo account, no password.
+    # Set DEMO_LOGIN=false to turn it off (e.g. after the competition).
+    demo_login: bool = True
 
     # Google Maps Platform (Solar API). Empty = use footprint-based estimate.
     google_maps_api_key: str = ""
