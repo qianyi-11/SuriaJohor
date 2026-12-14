@@ -7,7 +7,7 @@ No ratings or project counts are made up:
   min_kwp / max_kwp = only where the company publishes a range (else no limit).
 Quote requests in SuriaJohor are saved here only; the companies are not contacted.
 
-Usage (adds missing installers by name, points the demo installer login at the first one):
+Usage (adds missing installers by name, points the demo installer login at a sample installer):
     python -m scripts.installers
 """
 from __future__ import annotations
@@ -57,7 +57,7 @@ REAL_INSTALLERS = [
 
 def add_real_installers(db) -> int:
     """Add any missing real installer (matched by name). Returns how many were added."""
-    from app.models import Installer, User
+    from app.models import Installer
 
     added = 0
     for spec in REAL_INSTALLERS:
@@ -65,12 +65,23 @@ def add_real_installers(db) -> int:
             db.add(Installer(is_sample=False, rating=0, **spec))
             added += 1
     db.commit()
-    first = db.scalar(select(Installer).where(Installer.name == REAL_INSTALLERS[0]["name"]))
-    demo = db.scalar(select(User).where(User.email == "installer@demo.suriajohor.my"))
-    if demo is not None and first is not None and demo.installer_id != first.id:
-        demo.installer_id = first.id
-        db.commit()
+    link_demo_installer(db)
     return added
+
+
+# Anyone can sign in as the demo installer in one click, so it must never see a real company's leads.
+DEMO_INSTALLER = "Sample Installer B (Johor Bahru)"
+
+
+def link_demo_installer(db) -> None:
+    """Point the demo installer login at a clearly-labelled sample installer."""
+    from app.models import Installer, User
+
+    sample = db.scalar(select(Installer).where(Installer.name == DEMO_INSTALLER))
+    demo = db.scalar(select(User).where(User.email == "installer@demo.suriajohor.my"))
+    if demo is not None and sample is not None and demo.installer_id != sample.id:
+        demo.installer_id = sample.id
+        db.commit()
 
 
 def main() -> None:

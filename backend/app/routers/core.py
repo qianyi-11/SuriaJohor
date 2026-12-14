@@ -5,10 +5,11 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
-from ..auth import create_token, current_user, require_role, verify_password
+from ..auth import DEMO_ACCOUNTS, create_token, current_user, require_role, verify_password
+from ..config import get_settings
 from ..db import get_db
 from ..models import Building, Park, User
-from ..schemas import BuildingOut, LocateIn, LoginIn, ParkOut, RoofOut, SearchHit, TokenOut, UserOut
+from ..schemas import BuildingOut, DemoLoginIn, LocateIn, LoginIn, ParkOut, RoofOut, SearchHit, TokenOut, UserOut
 from ..services import groups
 from ..services import roof as roof_service
 from ..services import search as search_service
@@ -22,6 +23,17 @@ def login(body: LoginIn, db: Session = Depends(get_db)):
     user = db.scalar(select(User).where(User.email == body.email.lower().strip()))
     if user is None or not verify_password(body.password, user.password_hash):
         raise HTTPException(401, "Wrong email or password")
+    return TokenOut(access_token=create_token(user), user=UserOut.model_validate(user))
+
+
+@router.post("/auth/demo", response_model=TokenOut, tags=["auth"])
+def demo_login(body: DemoLoginIn, db: Session = Depends(get_db)):
+    """Sign in as the demo installer or demo state officer in one click, so judges can try each role."""
+    if not get_settings().demo_login:
+        raise HTTPException(404, "Demo login is off")
+    user = db.scalar(select(User).where(User.email == DEMO_ACCOUNTS[body.role]))
+    if user is None:
+        raise HTTPException(404, "Demo account not set up")
     return TokenOut(access_token=create_token(user), user=UserOut.model_validate(user))
 
 

@@ -14,6 +14,10 @@ from .models import User
 _bearer = HTTPBearer(auto_error=False)
 
 
+# The accounts behind the one-click "View as" switch (made by scripts.seed).
+DEMO_ACCOUNTS = {"installer": "installer@demo.suriajohor.my", "gov": "gov@demo.suriajohor.my"}
+
+
 def hash_password(pw: str) -> str:
     return bcrypt.hashpw(pw.encode(), bcrypt.gensalt()).decode()
 

@@ -3,8 +3,13 @@ import { createContext, useCallback, useContext, useEffect, useState, type React
 
 import { api, tokenStore, type User } from "./api";
 
-const Ctx = createContext<{ user: User | null; ready: boolean; login: (e: string, p: string) => Promise<User>; logout: () => void }>({
-  user: null, ready: false, login: async () => { throw new Error("no provider"); }, logout: () => {},
+type DemoRole = "installer" | "gov";
+const Ctx = createContext<{
+  user: User | null; ready: boolean; login: (e: string, p: string) => Promise<User>;
+  demoLogin: (role: DemoRole) => Promise<User>; logout: () => void;
+}>({
+  user: null, ready: false, login: async () => { throw new Error("no provider"); },
+  demoLogin: async () => { throw new Error("no provider"); }, logout: () => {},
 });
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -25,9 +30,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return res.user;
   }, []);
 
+  const demoLogin = useCallback(async (role: DemoRole) => {
+    const res = await api.demoLogin(role);
+    tokenStore.set(res.access_token);
+    setUser(res.user);
+    return res.user;
+  }, []);
+
   const logout = useCallback(() => { tokenStore.clear(); setUser(null); }, []);
 
-  return <Ctx.Provider value={{ user, ready, login, logout }}>{children}</Ctx.Provider>;
+  return <Ctx.Provider value={{ user, ready, login, demoLogin, logout }}>{children}</Ctx.Provider>;
 }
 
 export const useAuth = () => useContext(Ctx);

@@ -208,6 +208,10 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 export const api = {
   login: (email: string, password: string) =>
     request<{ access_token: string; user: User }>("/auth/login", { method: "POST", body: JSON.stringify({ email, password }) }),
+  demoLogin: (role: "installer" | "gov") =>
+    request<{ access_token: string; user: User }>("/auth/demo", { method: "POST", body: JSON.stringify({ role }) }),
+  // Wakes the server (it sleeps when unused), so the next click is fast. Errors don't matter here.
+  wake: () => { fetch(`${API_URL}/health`).catch(() => {}); },
   me: () => request<User>("/auth/me"),
   parks: () => request<Park[]>("/parks"),
   parkSummary: (slug: string) => request<ParkSummary>(`/parks/${slug}/summary`),

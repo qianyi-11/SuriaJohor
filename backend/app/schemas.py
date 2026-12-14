@@ -16,6 +16,10 @@ class LoginIn(BaseModel):
     password: str
 
 
+class DemoLoginIn(BaseModel):
+    role: Literal["installer", "gov"]
+
+
 class UserOut(Orm):
     id: int
     email: str

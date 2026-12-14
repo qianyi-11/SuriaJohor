@@ -24,6 +24,7 @@ Supabase holds the database. See `supabase-setup.md` for creating Supabase and c
 | `ENVIRONMENT` | `production` |
 | `DATABASE_URL` | the Supabase **Session pooler** URI, with your password |
 | `JWT_SECRET` | a long random value (see below) |
+| `DEMO_LOGIN` | optional. Leave it out to keep the one-click "View as" switch on. Set to `false` to turn it off (for example after the competition). |
 | `ANTHROPIC_API_KEY` | your Claude key |
 | `CORS_ORIGINS` | the website's address, e.g. `https://suriajohor.vercel.app` (no `/` at the end) |
 

@@ -7,6 +7,8 @@ import { useState } from "react";
 import { useAuth } from "@/lib/auth";
 import { useI18n, type Lang } from "@/lib/i18n";
 
+import RoleSwitch from "./RoleSwitch";
+
 const LANGS: { code: Lang; label: string }[] = [
   { code: "en", label: "EN" },
   { code: "ms", label: "BM" },
@@ -15,7 +17,7 @@ const LANGS: { code: Lang; label: string }[] = [
 
 export default function Nav() {
   const { t, lang, setLang } = useI18n();
-  const { user, logout } = useAuth();
+  const { user } = useAuth();
   const path = usePathname();
   const [menu, setMenu] = useState(false);
   const links = [
@@ -58,14 +60,7 @@ export default function Nav() {
           </div>
           <button onClick={() => setMenu((m) => !m)} aria-expanded={menu} aria-label={t("nav_menu")}
             className="rounded-lg px-2 py-1 text-lg leading-none text-slate-700 hover:bg-slate-100 lg:hidden">{menu ? "✕" : "☰"}</button>
-          {user ? (
-            <div className="flex items-center gap-2 text-sm">
-              <span className="hidden text-slate-600 sm:inline">{user.name}</span>
-              <button onClick={logout} className="text-slate-500 hover:text-slate-900">{t("nav_logout")}</button>
-            </div>
-          ) : (
-            <Link href="/login" className="text-sm text-slate-600 hover:text-slate-900">{t("nav_login")}</Link>
-          )}
+          <RoleSwitch className="hidden lg:flex" />
         </div>
       </div>
       {menu && (
@@ -76,6 +71,7 @@ export default function Nav() {
               {l.label}
             </Link>
           ))}
+          <RoleSwitch className="px-3 py-2" onDone={() => setMenu(false)} />
         </nav>
       )}
     </header>
