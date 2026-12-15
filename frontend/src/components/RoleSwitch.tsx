@@ -10,6 +10,8 @@ type View = "owner" | "installer" | "gov";
 const HOME: Record<View, string> = { owner: "/map", installer: "/installer", gov: "/dashboard" };
 // The report a factory owner was on, so switching back to "Factory owner" returns to it (and its tracker).
 const LAST_OWNER_REPORT = "sj_last_owner_report";
+/** A saved report page such as /report/AK8p89Cq, not the new-report form. */
+const isReport = (path: string) => /^\/report\/[^/]+$/.test(path) && path !== "/report/new";
 
 /** "View as" switch: try SuriaJohor as a factory owner (no login), an installer or a state officer, in one click. */
 export default function RoleSwitch({ onDone, className = "" }: { onDone?: () => void; className?: string }) {
@@ -27,10 +29,11 @@ export default function RoleSwitch({ onDone, className = "" }: { onDone?: () => 
     setFailed(false);
     setBusy(true);
     try {
-      if (view === "owner" && pathname.startsWith("/report/")) sessionStorage.setItem(LAST_OWNER_REPORT, pathname);
+      if (view === "owner" && isReport(pathname)) sessionStorage.setItem(LAST_OWNER_REPORT, pathname);
       if (next === "owner") logout();
       else await demoLogin(next);
-      const back = next === "owner" ? sessionStorage.getItem(LAST_OWNER_REPORT) : null;
+      const saved = next === "owner" ? sessionStorage.getItem(LAST_OWNER_REPORT) : null;
+      const back = saved && isReport(saved) ? saved : null;
       router.push(back ? `${back}#track` : HOME[next]);
       onDone?.();
     } catch {
