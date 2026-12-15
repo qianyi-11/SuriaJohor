@@ -1,6 +1,7 @@
 "use client";
 import { PROJECT_STEPS, type ProjectStage, type ProjectStep, type ProjectUpdate } from "@/lib/api";
-import { useI18n, type TKey } from "@/lib/i18n";
+import { useI18n, type Lang, type TKey } from "@/lib/i18n";
+import { localeOf, serverText } from "@/lib/serverText";
 
 export const STAGE_LABEL: Record<ProjectStage, TKey> = {
   requested: "ps_requested", site_survey: "ps_site_survey", proposal: "ps_proposal", signed: "ps_signed",
@@ -17,11 +18,12 @@ export function reachedStep(status: ProjectStage, updates: ProjectUpdate[]): Pro
 
 export const nextStep = (s: ProjectStep): ProjectStep | null => PROJECT_STEPS[PROJECT_STEPS.indexOf(s) + 1] ?? null;
 
-const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short" });
+const dayIn = (lang: Lang) => (iso: string) => new Date(iso).toLocaleDateString(localeOf(lang), { day: "numeric", month: "short" });
 
 /** Parcel-tracking style timeline: done steps in green with their date, the current step ringed, the rest grey. */
 export function ProjectTracker({ status, updates }: { status: ProjectStage; updates: ProjectUpdate[] }) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
+  const day = dayIn(lang);
   const closed = status === "closed";
   const at = PROJECT_STEPS.indexOf(reachedStep(status, updates));
   const when = (s: ProjectStep) => [...updates].reverse().find((u) => u.stage === s)?.created_at;
@@ -52,7 +54,7 @@ export function ProjectTracker({ status, updates }: { status: ProjectStage; upda
       {notes.length > 0 && (
         <ul className="mt-3 space-y-1 border-t border-slate-100 pt-3 text-sm text-slate-600">
           {notes.map((u) => (
-            <li key={`${u.stage}-${u.created_at}`}><span className="text-slate-400">{day(u.created_at)} · {t(STAGE_LABEL[u.stage])}:</span> {u.note}</li>
+            <li key={`${u.stage}-${u.created_at}`}><span className="text-slate-400">{day(u.created_at)} · {t(STAGE_LABEL[u.stage])}:</span> {serverText(u.note, lang)}</li>
           ))}
         </ul>
       )}

@@ -452,3 +452,9 @@ def test_a_demo_quote_reaches_view_as_installer_and_its_status_shows_on_the_repo
     # With demo login off, owners only ever see real installers.
     monkeypatch.setattr(get_settings(), "demo_login", False)
     assert [i["name"] for i in client.get(f"/reports/{rep}/matches").json()] == ["Local Co"]
+
+
+def test_a_file_sent_to_the_json_bill_endpoint_gets_a_plain_422_not_a_crash(client):
+    r = client.post("/bills", files={"file": ("bill.png", b"\x89PNG\r\n\x1a\n\x00\xff", "image/png")})
+    assert r.status_code == 422
+    assert all("input" not in e for e in r.json()["detail"])

@@ -8,6 +8,7 @@ import type { SceneHandle, ViewName } from "@/components/RoofScene";
 import { Button, ErrorBox, Spinner, Stat } from "@/components/ui";
 import { api, saveDraft, type Building, type LayoutInput, type Report } from "@/lib/api";
 import { MONTHS, num } from "@/lib/format";
+import NotFound from "@/app/not-found";
 import { useI18n, type TKey } from "@/lib/i18n";
 import { DEFAULT_HEIGHT, DEFAULT_NEIGHBOUR_HEIGHT, OBSTACLE_DEFAULTS, PANEL_TYPES, bestGrid, inside, kwpOf, layoutRoof, rotate, type Obstacle, type ObstacleKind, type Pt } from "@/lib/roof";
 import { useSite } from "@/lib/useSite";
@@ -361,6 +362,7 @@ function Load() {
       .catch((e) => { if (live) setError(e.message); });
     return () => { live = false; };
   }, [id, reportId]);
+  if (!/^\d+$/.test(id)) return <NotFound />;
   if (error) return <div className="p-8"><ErrorBox message={error} /></div>;
   if (!data) return <div className="p-8"><Spinner label={t("loading")} /></div>;
   return <Designer key={`${data.building.id}-${reportId}`} {...data} />;

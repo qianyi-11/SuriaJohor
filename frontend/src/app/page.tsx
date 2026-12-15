@@ -52,7 +52,7 @@ export default function Home() {
           <Stat value={d ? num(d.steps[0].count) : "…"} label={t("stat_roofs")} />
           <Stat value={untapped != null ? num(untapped, 1) : "…"} label={t("stat_mwp")} accent />
           <Stat value={d ? num(d.steps[1].count) : "…"} label={t("stat_reports")} />
-          <Stat value={d ? num(d.pipeline_mwp, 2) : "…"} label={t("stat_pipeline")} />
+          <Stat value={d ? num(d.pipeline_mwp, 1) : "…"} label={t("stat_pipeline")} />
         </Card>
         <p className="mt-2 text-xs text-slate-500">{t("live_title")}</p>
       </section>
