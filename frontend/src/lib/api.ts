@@ -183,6 +183,17 @@ export const tokenStore = {
   clear: () => window.localStorage.removeItem(TOKEN_KEY),
 };
 
+/** FastAPI's field errors as one short line, e.g. "Contact phone: at most 30 characters", never raw JSON. */
+function plainDetail(detail: unknown): string {
+  if (!Array.isArray(detail)) return "Please check your entry and try again.";
+  return detail.slice(0, 3).map((d: { loc?: (string | number)[]; msg?: string }) => {
+    const field = [...(d.loc ?? [])].reverse().find((x) => typeof x === "string" && !["body", "query", "path"].includes(x));
+    const msg = (d.msg ?? "Invalid value").replace(/^(Value error, |String should have |List should have )/, "");
+    const name = typeof field === "string" ? field.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase()) : null;
+    return name ? `${name}: ${msg}` : msg;
+  }).join(". ");
+}
+
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
   const token = tokenStore.get();
@@ -198,7 +209,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     let msg = res.statusText;
     try {
       const body = await res.json();
-      msg = typeof body.detail === "string" ? body.detail : JSON.stringify(body.detail);
+      msg = typeof body.detail === "string" ? body.detail : plainDetail(body.detail);
     } catch { /* keep statusText */ }
     throw new ApiError(res.status, msg);
   }

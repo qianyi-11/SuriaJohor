@@ -1,5 +1,5 @@
 "use client";
-import { useSyncExternalStore } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 
 export type Lang = "en" | "ms" | "zh";
 
@@ -9,7 +9,7 @@ const en = {
   view_as: "View as", role_owner: "Factory owner", role_installer: "Installer", role_gov: "Government", role_failed: "Couldn't switch. Try again.",
   hero_tag: "Johor Innovation Challenge · Renewable Energy Adoption Pathway",
   hero_title: "Is your factory roof ready for solar?",
-  hero_sub: "SuriaJohor scans every factory roof in Johor's industrial parks, reads your TNB bill with AI, and shows the scheme, savings and payback that fit your business — then connects you to a vetted local installer.",
+  hero_sub: "SuriaJohor scans the factory roofs in four of Johor's industrial parks, reads your TNB bill with AI, and shows the scheme, savings and payback that fit your business — then connects you to a SEDA-registered local installer.",
   hero_cta: "Find my roof", hero_cta2: "See Johor's untapped solar",
   how_title: "How it works",
   how1_t: "1. Find your roof", how1_d: "Pick your factory on the Johor Solar Map. We already know its size and solar potential.",
@@ -57,7 +57,7 @@ const en = {
   q_name: "Your name", q_phone: "Phone", q_company: "Company", q_send: "Send request",
   q_need_name: "Enter your name.", q_need_phone: "Enter a phone number with at least 7 digits, e.g. 012-345 6789.",
   sample_badge: "Sample", seda_badge: "SEDA registered",
-  demo_installer: "Demo installer (for trying SuriaJohor)", demo_badge: "Demo", demo_installer_hint: "Request a quote here, then switch View as → Installer to receive it and move it forward. Its updates show on this report.", pt_live: "Live",
+  demo_installer: "Demo installer (for trying SuriaJohor)", demo_badge: "Demo", demo_installer_hint: "Request a quote here, then switch View as → Installer to receive it and move it forward. Its updates show on this report.", pt_live: "Live", rep_match_pct: "{n}% match", tf_LV_GENERAL: "Low Voltage General", tf_LV_TOU: "Low Voltage Time-of-Use", tf_MV_GENERAL: "Medium Voltage General", tf_MV_TOU: "Medium Voltage Time-of-Use", pf_office_hours: "1 shift (Mon–Fri, 8am–6pm)", pf_two_shift: "2 shifts (Mon–Sat, 7am–11pm)", pf_continuous: "24/7 operation", nf_title: "Page not found", nf_body: "This page does not exist, or the link is wrong.", nf_home: "Go to the home page", nf_map: "Open the Solar Map", pick_roof_first: "Pick a roof on the Solar Map first.", gov_view: "Government view.", gov_view_hint: "Use the ranking to choose which park to visit first, and the steps below to see where projects get stuck.", gov_csv: "Download park data (CSV)",
   inst_office: "Johor office: {d}", inst_jobs: "Named Johor factory jobs: {n}", inst_jobs_kwp: "Named Johor factory jobs: {n} ({kwp} kWp)",
   inst_size: "Sizes: {min}–{max} kWp", inst_sources: "Facts from SEDA's 2026 installer register and each company's own website or news. We show no ratings: there is no fair public source.",
   q_demo_note: "Demo: your request is saved in SuriaJohor. The company is not contacted yet.",
@@ -299,7 +299,7 @@ const ms: Dict = {
   view_as: "Lihat sebagai", role_owner: "Pemilik kilang", role_installer: "Pemasang", role_gov: "Kerajaan", role_failed: "Tidak dapat bertukar. Cuba lagi.",
   hero_tag: "Johor Innovation Challenge · Laluan Penerimagunaan Tenaga Boleh Baharu",
   hero_title: "Adakah bumbung kilang anda sedia untuk solar?",
-  hero_sub: "SuriaJohor mengimbas setiap bumbung kilang di taman perindustrian Johor, membaca bil TNB anda dengan AI, dan menunjukkan skim, penjimatan dan tempoh pulangan yang sesuai — kemudian menghubungkan anda dengan pemasang tempatan yang disahkan.",
+  hero_sub: "SuriaJohor mengimbas bumbung kilang di empat taman perindustrian Johor, membaca bil TNB anda dengan AI, dan menunjukkan skim, penjimatan dan tempoh pulangan yang sesuai — kemudian menghubungkan anda dengan pemasang tempatan berdaftar SEDA.",
   hero_cta: "Cari bumbung saya", hero_cta2: "Lihat solar Johor yang belum diguna",
   how_title: "Cara ia berfungsi",
   how1_t: "1. Cari bumbung anda", how1_d: "Pilih kilang anda di Peta Solar Johor. Kami sudah tahu saiz dan potensi solarnya.",
@@ -347,7 +347,7 @@ const ms: Dict = {
   q_name: "Nama anda", q_phone: "Telefon", q_company: "Syarikat", q_send: "Hantar permintaan",
   q_need_name: "Masukkan nama anda.", q_need_phone: "Masukkan nombor telefon sekurang-kurangnya 7 digit, cth. 012-345 6789.",
   sample_badge: "Contoh", seda_badge: "Berdaftar SEDA",
-  demo_installer: "Pemasang demo (untuk mencuba SuriaJohor)", demo_badge: "Demo", demo_installer_hint: "Minta sebut harga di sini, kemudian tukar Lihat sebagai → Pemasang untuk menerimanya dan mengemas kini langkahnya. Kemas kini itu dipaparkan pada laporan ini.", pt_live: "Langsung",
+  demo_installer: "Pemasang demo (untuk mencuba SuriaJohor)", demo_badge: "Demo", demo_installer_hint: "Minta sebut harga di sini, kemudian tukar Lihat sebagai → Pemasang untuk menerimanya dan mengemas kini langkahnya. Kemas kini itu dipaparkan pada laporan ini.", pt_live: "Langsung", rep_match_pct: "{n}% padanan", tf_LV_GENERAL: "Voltan Rendah Am", tf_LV_TOU: "Voltan Rendah Masa Penggunaan", tf_MV_GENERAL: "Voltan Sederhana Am", tf_MV_TOU: "Voltan Sederhana Masa Penggunaan", pf_office_hours: "1 syif (Isn–Jum, 8pg–6ptg)", pf_two_shift: "2 syif (Isn–Sab, 7pg–11mlm)", pf_continuous: "Operasi 24/7", nf_title: "Halaman tidak dijumpai", nf_body: "Halaman ini tidak wujud, atau pautannya salah.", nf_home: "Pergi ke laman utama", nf_map: "Buka Peta Solar", pick_roof_first: "Pilih bumbung pada Peta Solar dahulu.", gov_view: "Paparan kerajaan.", gov_view_hint: "Gunakan kedudukan untuk memilih taman yang perlu dilawati dahulu, dan langkah di bawah untuk melihat di mana projek tersekat.", gov_csv: "Muat turun data taman (CSV)",
   inst_office: "Pejabat di Johor: {d}", inst_jobs: "Projek kilang di Johor yang dinamakan: {n}", inst_jobs_kwp: "Projek kilang di Johor yang dinamakan: {n} ({kwp} kWp)",
   inst_size: "Saiz: {min}–{max} kWp", inst_sources: "Fakta daripada daftar pemasang SEDA 2026 dan laman web atau berita setiap syarikat. Kami tidak memaparkan penarafan kerana tiada sumber awam yang adil.",
   q_demo_note: "Demo: permintaan anda disimpan dalam SuriaJohor. Syarikat itu belum dihubungi.",
@@ -587,7 +587,7 @@ const zh: Dict = {
   view_as: "查看身份", role_owner: "工厂业主", role_installer: "安装商", role_gov: "政府", role_failed: "切换失败，请重试。",
   hero_tag: "柔佛创新挑战赛 · 再生能源采用路径",
   hero_title: "您的工厂屋顶适合装太阳能吗？",
-  hero_sub: "SuriaJohor 扫描柔佛工业区的每一个工厂屋顶，用 AI 读取您的 TNB 电费单，算出最适合您的计划、节省和回本期——再为您配对经过审核的本地安装商。",
+  hero_sub: "SuriaJohor 扫描柔佛四个工业区的工厂屋顶，用 AI 读取您的 TNB 电费单，算出最适合您的计划、节省和回本期——再为您配对 SEDA 注册的本地安装商。",
   hero_cta: "找到我的屋顶", hero_cta2: "查看柔佛未开发的太阳能",
   how_title: "如何运作",
   how1_t: "1. 找到您的屋顶", how1_d: "在柔佛太阳能地图上选择您的工厂。我们已经知道它的面积和太阳能潜力。",
@@ -635,7 +635,7 @@ const zh: Dict = {
   q_name: "您的名字", q_phone: "电话", q_company: "公司", q_send: "发送请求",
   q_need_name: "请输入您的名字。", q_need_phone: "请输入至少 7 位数的电话号码，例如 012-345 6789。",
   sample_badge: "示例", seda_badge: "SEDA 注册",
-  demo_installer: "演示安装商（试用 SuriaJohor）", demo_badge: "演示", demo_installer_hint: "在此请求报价，然后将“查看身份”切换为“安装商”来接收并推进进度。更新会显示在此报告上。", pt_live: "实时",
+  demo_installer: "演示安装商（试用 SuriaJohor）", demo_badge: "演示", demo_installer_hint: "在此请求报价，然后将“查看身份”切换为“安装商”来接收并推进进度。更新会显示在此报告上。", pt_live: "实时", rep_match_pct: "匹配度 {n}%", tf_LV_GENERAL: "低压一般电价", tf_LV_TOU: "低压分时电价", tf_MV_GENERAL: "中压一般电价", tf_MV_TOU: "中压分时电价", pf_office_hours: "单班（周一至周五，上午8点至下午6点）", pf_two_shift: "两班（周一至周六，上午7点至晚上11点）", pf_continuous: "24/7 全天运作", nf_title: "找不到页面", nf_body: "此页面不存在，或链接有误。", nf_home: "返回首页", nf_map: "打开太阳能地图", pick_roof_first: "请先在太阳能地图上选择屋顶。", gov_view: "政府视图。", gov_view_hint: "根据排名决定先走访哪个工业区，并通过下方步骤查看项目卡在哪里。", gov_csv: "下载工业区数据（CSV）",
   inst_office: "柔佛办事处：{d}", inst_jobs: "有名可查的柔佛工厂项目：{n}", inst_jobs_kwp: "有名可查的柔佛工厂项目：{n}（{kwp} kWp）",
   inst_size: "规模：{min}–{max} kWp", inst_sources: "资料来自 SEDA 2026 年安装商名册及各公司官网或新闻。由于没有公平的公开来源，我们不显示评分。",
   q_demo_note: "演示：您的请求已保存在 SuriaJohor，尚未联系该公司。",
@@ -895,5 +895,7 @@ const setLang = (l: Lang) => {
 
 export function useI18n() {
   const lang = useSyncExternalStore<Lang>(subscribe, read, () => "en");
+  // Screen readers and the browser's translate offer read the page language from <html lang>.
+  useEffect(() => { document.documentElement.lang = lang === "zh" ? "zh-Hans" : lang; }, [lang]);
   return { lang, setLang, t: (k: TKey) => DICTS[lang][k] ?? en[k] };
 }

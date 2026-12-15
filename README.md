@@ -44,7 +44,7 @@
 
 ### How big the gap is in Johor
 
-We mapped every factory roof in four of Johor's industrial parks:
+We mapped 424 factory roofs in four of Johor's industrial parks:
 
 | What we measured | Result |
 |---|---|

@@ -27,9 +27,9 @@ export function ContactForm({ ownCompany, label, onSend }: { ownCompany: string;
   const missing = started ? [!nameOk && t("q_need_name"), !phoneOk && t("q_need_phone")].filter(Boolean) : [];
   return (
     <div className="mt-3 grid gap-2 md:grid-cols-3">
-      <input className="rounded-lg border border-slate-300 px-3 py-2 text-sm" placeholder={t("q_name")} value={name} onChange={(e) => setName(e.target.value)} />
-      <input className="rounded-lg border border-slate-300 px-3 py-2 text-sm" type="tel" inputMode="tel" autoComplete="tel" placeholder={t("q_phone")} value={phone} onChange={(e) => setPhone(e.target.value)} />
-      <input className="rounded-lg border border-slate-300 px-3 py-2 text-sm" placeholder={t("q_company")} value={company} onChange={(e) => setCompany(e.target.value)} />
+      <input className="rounded-lg border border-slate-300 px-3 py-2 text-sm" maxLength={120} placeholder={t("q_name")} value={name} onChange={(e) => setName(e.target.value)} />
+      <input className="rounded-lg border border-slate-300 px-3 py-2 text-sm" type="tel" inputMode="tel" autoComplete="tel" maxLength={30} placeholder={t("q_phone")} value={phone} onChange={(e) => setPhone(e.target.value)} />
+      <input className="rounded-lg border border-slate-300 px-3 py-2 text-sm" maxLength={200} placeholder={t("q_company")} value={company} onChange={(e) => setCompany(e.target.value)} />
       {err && <div className="md:col-span-3"><ErrorBox message={err} /></div>}
       <Button className="md:col-span-3" onClick={send} disabled={busy || !nameOk || !phoneOk}>{label}</Button>
       {missing.length > 0 && <p className="text-sm text-amber-700 md:col-span-3" role="status">{missing.join(" ")}</p>}

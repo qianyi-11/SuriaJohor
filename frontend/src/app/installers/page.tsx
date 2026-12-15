@@ -5,9 +5,10 @@ import { Badge, Card, ErrorBox, Spinner } from "@/components/ui";
 import { api, type Installer } from "@/lib/api";
 import { num } from "@/lib/format";
 import { fill, useI18n } from "@/lib/i18n";
+import { serverText } from "@/lib/serverText";
 
 export default function InstallersPage() {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const [list, setList] = useState<Installer[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => { api.installers().then(setList).catch((e) => setError(e.message)); }, []);
@@ -24,7 +25,7 @@ export default function InstallersPage() {
                 {i.seda_registered && <Badge tone="green">{t("seda_badge")}</Badge>}
                 {i.is_sample && <Badge tone="amber">{t("sample_badge")}</Badge>}
               </div>
-              <p className="mt-1 text-sm text-slate-600">{i.description}</p>
+              <p className="mt-1 text-sm text-slate-600">{serverText(i.description, lang)}</p>
               <div className="mt-3 space-y-0.5 text-sm text-slate-500">
                 <p>{fill(t("inst_office"), { d: i.district })}</p>
                 {i.projects_completed > 0 && <p>{i.installed_kwp > 0

@@ -14,6 +14,7 @@ import { Badge, Button, Card, ErrorBox, LinkButton, Spinner, Stat } from "@/comp
 import { api, type Match, type MonthRow, type Project, type Report } from "@/lib/api";
 import { MONTHS, num, rm } from "@/lib/format";
 import { fill, useI18n, type TKey } from "@/lib/i18n";
+import { serverText } from "@/lib/serverText";
 import { rememberReport } from "@/lib/myReports";
 import { bestGrid, layoutRoof, type LayoutSettings, type Obstacle } from "@/lib/roof";
 import { useSite } from "@/lib/useSite";
@@ -124,7 +125,7 @@ function moneySeries(r: Report["results"], t: (k: TKey) => string): { series: Mo
 }
 
 function ReportView() {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const { id } = useParams<{ id: string }>();
   const [report, setReport] = useState<Report | null>(null);
   const [matches, setMatches] = useState<Match[]>([]);
@@ -172,7 +173,7 @@ function ReportView() {
   if (error) return <div className="p-8"><ErrorBox message={error} /></div>;
   if (!report) return <div className="p-8"><Spinner label={t("loading")} /></div>;
   const r = report.results;
-  if (!r.feasible) return <div className="p-8"><ErrorBox message={r.reason ?? "Not feasible"} /></div>;
+  if (!r.feasible) return <div className="p-8"><ErrorBox message={serverText(r.reason ?? "Not feasible", lang)} /></div>;
 
   const url = typeof window !== "undefined" ? window.location.href : "";
   const shareText = `SuriaJohor solar report${report.inputs.company ? ` for ${report.inputs.company}` : ""}: ${num(r.recommended_kwp, 0)} kWp, save ${rm(r.year1.monthly_saving_rm)}/month, payback ${r.options.purchase.payback_years} years. ${url}`;
@@ -184,7 +185,7 @@ function ReportView() {
     <div className="mx-auto max-w-5xl space-y-6 px-4 py-10">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <p className="text-sm text-slate-500">{report.building.name ?? `${t("roof_unnamed")} #${report.building.id}`} · {r.tariff_label} · {r.profile_label}</p>
+          <p className="text-sm text-slate-500">{report.building.name ?? `${t("roof_unnamed")} #${report.building.id}`} · {t(`tf_${report.inputs.tariff_code}`)} · {t(`pf_${report.inputs.profile}`)}</p>
           <h1 className="text-2xl font-semibold">{t("new_title")}</h1>
           {report.inputs.company && <p className="text-lg font-medium break-words">{report.inputs.company}</p>}
           <MapsLink building={report.building} />
@@ -284,10 +285,10 @@ function ReportView() {
                   {m.seda_registered && <Badge tone="green">{t("seda_badge")}</Badge>}
                   {m.is_sample && <Badge tone="amber">{t("sample_badge")}</Badge>}
                   {m.rating > 0 && <span className="text-sm text-slate-500">★ {m.rating.toFixed(1)}</span>}
-                  <span className="ml-auto text-sm font-semibold text-slate-700">{m.match_score}% match</span>
+                  <span className="ml-auto text-sm font-semibold text-slate-700">{fill(t("rep_match_pct"), { n: m.match_score })}</span>
                 </div>
-                <p className="mt-1 text-sm text-slate-600">{m.match_reasons.join(" · ")}</p>
-                {m.description && <p className="mt-1 text-xs text-slate-500">{m.description}</p>}
+                <p className="mt-1 text-sm text-slate-600">{m.match_reasons.map((x) => serverText(x, lang)).join(" · ")}</p>
+                {m.description && <p className="mt-1 text-xs text-slate-500">{serverText(m.description, lang)}</p>}
               </>)}
               {sent.includes(m.id) ? (
                 <p className="mt-2 text-sm font-medium text-emerald-600">✓ {t("rep_quote_sent")} · <a href="#track" className="underline hover:text-emerald-800">{t("rep_track")}</a></p>

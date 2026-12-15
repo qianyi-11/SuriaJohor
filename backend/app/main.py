@@ -6,8 +6,10 @@ API docs:     http://localhost:8000/docs
 import logging
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from .config import get_settings
 from .db import FREE_PLAN_MB, Base, SessionLocal, database_mb, engine
@@ -51,6 +53,13 @@ app.add_middleware(
 )
 app.include_router(core.router)
 app.include_router(solar.router)
+
+
+@app.exception_handler(RequestValidationError)
+async def bad_input(_: Request, exc: RequestValidationError):
+    """The usual 422, without echoing the input back: a file sent to a JSON endpoint is bytes that can't be shown."""
+    errors = [{k: v for k, v in e.items() if k in ("loc", "msg", "type")} for e in exc.errors()]
+    return JSONResponse(status_code=422, content={"detail": errors})
 
 
 @app.get("/health", tags=["meta"])

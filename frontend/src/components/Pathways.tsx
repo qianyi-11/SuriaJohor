@@ -7,6 +7,7 @@ import { Badge, Card } from "@/components/ui";
 import type { CheckStatus, Financing, PathOption, Pathways, PolicyUpdate } from "@/lib/api";
 import { num, rm } from "@/lib/format";
 import { useI18n, type TKey } from "@/lib/i18n";
+import { docText, serverText, whoText } from "@/lib/serverText";
 
 const NAME: Record<PathOption["id"], TKey> = { buy: "po_buy", loan: "po_loan", lease: "po_lease", self_use: "po_self", green_tariff: "po_green" };
 const STATE: Record<CheckStatus, { tone: "green" | "amber" | "red"; key: TKey; mark: string }> = {
@@ -15,13 +16,14 @@ const STATE: Record<CheckStatus, { tone: "green" | "amber" | "red"; key: TKey; m
 const GOAL: Record<Pathways["goal"], TKey> = { save_most: "goal_save", no_upfront: "goal_upfront", green_fast: "goal_green" };
 
 function Checks({ option }: { option: PathOption }) {
+  const { lang } = useI18n();
   const order: CheckStatus[] = ["stop", "todo", "ok"];
   return (
     <ul className="mt-3 space-y-2.5 text-sm">
       {[...option.checks].sort((a, b) => order.indexOf(a.status) - order.indexOf(b.status)).map((c) => (
         <li key={c.id} className="flex gap-2.5">
           <span aria-hidden className={`mt-0.5 grid h-5 w-5 flex-none place-items-center rounded-full text-xs font-bold ${c.status === "ok" ? "bg-emerald-100 text-emerald-800" : c.status === "todo" ? "bg-amber-100 text-amber-900" : "bg-red-100 text-red-800"}`}>{STATE[c.status].mark}</span>
-          <span>{c.text}{c.action && <span className="block text-slate-600">{c.who && <b>{c.who}: </b>}{c.action}</span>}</span>
+          <span>{serverText(c.text, lang)}{c.action && <span className="block text-slate-600">{c.who && <b>{whoText(c.who, lang)}: </b>}{serverText(c.action, lang)}</span>}</span>
         </li>
       ))}
     </ul>
@@ -45,14 +47,14 @@ function Figures({ o }: { o: PathOption }) {
 }
 
 export function PathwaysCard({ data }: { data: Pathways }) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const best = data.options.find((o) => o.id === data.best_id);
   return (
     <section className="space-y-4">
       <Card className={best ? "border-emerald-400! bg-emerald-50!" : "border-red-200! bg-red-50!"}>
         <p className="text-sm text-slate-600">{t("po_for_goal")}: {t(GOAL[data.goal])}</p>
         <h2 className="mt-1 text-2xl font-semibold">{best ? t(NAME[best.id]) : t("po_none")}</h2>
-        <p className="mt-1 text-slate-700">{data.why}</p>
+        <p className="mt-1 text-slate-700">{serverText(data.why, lang)}</p>
         {best && <><Figures o={best} /><h3 className="mt-5 text-sm font-semibold">{t("po_before")}</h3><Checks option={best} /></>}
       </Card>
       <Card>
@@ -75,7 +77,7 @@ export function PathwaysCard({ data }: { data: Pathways }) {
 }
 
 export function FinancingCard({ data, reportId }: { data: Financing; reportId: string }) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const key = `sj_docs_${reportId}`;
   const [have, setHave] = useState<string[]>([]);
   useEffect(() => {
@@ -112,10 +114,10 @@ export function FinancingCard({ data, reportId }: { data: Financing; reportId: s
       <div className="mt-2 h-2 rounded-full bg-slate-100"><div className="h-2 rounded-full bg-emerald-500" style={{ width: `${(have.length / data.documents.length) * 100}%` }} /></div>
       <ul className="mt-3 space-y-1">
         {data.documents.map((d) => (
-          <li key={d.id}><label className="flex min-h-9 items-center gap-2.5 text-sm"><input type="checkbox" checked={have.includes(d.id)} onChange={() => toggle(d.id)} className="h-4 w-4 accent-emerald-600" />{d.name}</label></li>
+          <li key={d.id}><label className="flex min-h-9 items-center gap-2.5 text-sm"><input type="checkbox" checked={have.includes(d.id)} onChange={() => toggle(d.id)} className="h-4 w-4 accent-emerald-600" />{docText(d.id, d.name, lang)}</label></li>
         ))}
       </ul>
-      {data.note && <p className="mt-2 text-xs text-slate-500">{data.note}</p>}
+      {data.note && <p className="mt-2 text-xs text-slate-500">{serverText(data.note, lang)}</p>}
     </Card>
   );
 }

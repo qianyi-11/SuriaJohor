@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 
@@ -9,17 +10,8 @@ import { num } from "@/lib/format";
 import { useI18n, type TKey } from "@/lib/i18n";
 import { kwpOf } from "@/lib/roof";
 
-const TARIFFS: { code: TariffCode; label: string }[] = [
-  { code: "LV_GENERAL", label: "Low Voltage General" },
-  { code: "LV_TOU", label: "Low Voltage Time-of-Use" },
-  { code: "MV_GENERAL", label: "Medium Voltage General" },
-  { code: "MV_TOU", label: "Medium Voltage Time-of-Use" },
-];
-const PROFILES: { code: Profile; label: string }[] = [
-  { code: "office_hours", label: "1 shift (Mon–Fri, 8am–6pm)" },
-  { code: "two_shift", label: "2 shifts (Mon–Sat, 7am–11pm)" },
-  { code: "continuous", label: "24/7 operation" },
-];
+const TARIFFS: TariffCode[] = ["LV_GENERAL", "LV_TOU", "MV_GENERAL", "MV_TOU"];
+const PROFILES: Profile[] = ["office_hours", "two_shift", "continuous"];
 
 const GOALS: { code: Goal; key: TKey }[] = [
   { code: "save_most", key: "goal_save" }, { code: "no_upfront", key: "goal_upfront" },
@@ -108,7 +100,7 @@ function NewReport() {
     }
   }
 
-  if (!buildingId) return <div className="p-8"><ErrorBox message="Pick a roof on the Solar Map first." /></div>;
+  if (!buildingId) return <div className="p-8"><ErrorBox message={t("pick_roof_first")} /><Link href="/map" className="mt-3 inline-block font-semibold text-emerald-700 underline">{t("nf_map")} →</Link></div>;
   const roof = building?.roof;
   return (
     <div className="mx-auto max-w-3xl space-y-6 px-4 py-10">
@@ -146,7 +138,7 @@ function NewReport() {
           <label className="text-sm">
             <span className="text-slate-600">{t("bill_tariff")}</span>
             <select value={tariff} onChange={(e) => setTariff(e.target.value as TariffCode)} className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2">
-              {TARIFFS.map((x) => <option key={x.code} value={x.code}>{x.label}</option>)}
+              {TARIFFS.map((x) => <option key={x} value={x}>{t(`tf_${x}`)}</option>)}
             </select>
           </label>
           <label className="text-sm">
@@ -163,7 +155,7 @@ function NewReport() {
           <label className="text-sm">
             <span className="text-slate-600">{t("bill_profile")}</span>
             <select value={profile} onChange={(e) => setProfile(e.target.value as Profile)} className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2">
-              {PROFILES.map((x) => <option key={x.code} value={x.code}>{x.label}</option>)}
+              {PROFILES.map((x) => <option key={x} value={x}>{t(`pf_${x}`)}</option>)}
             </select>
           </label>
         </div>

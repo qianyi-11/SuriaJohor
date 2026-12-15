@@ -6,19 +6,37 @@ import { Fragment, useEffect, useState } from "react";
 import { STAGE_LABEL } from "@/components/ProjectTracker";
 import { Card, ErrorBox, Spinner, Stat } from "@/components/ui";
 import { api, type Dashboard, type StepKey } from "@/lib/api";
+import { useAuth } from "@/lib/auth";
 import { num, rm } from "@/lib/format";
 import { fill, useI18n, type TKey } from "@/lib/i18n";
 
 const ParkMap = dynamic(() => import("@/components/ParkMap"), { ssr: false });
 
-const TARIFF_LABEL: Record<string, string> = { LV_GENERAL: "LV General", LV_TOU: "LV Time-of-Use", MV_GENERAL: "MV General", MV_TOU: "MV Time-of-Use" };
+const TF: Record<string, TKey> = { LV_GENERAL: "tf_LV_GENERAL", LV_TOU: "tf_LV_TOU", MV_GENERAL: "tf_MV_GENERAL", MV_TOU: "tf_MV_TOU" };
 const STEP: Record<StepKey, TKey> = {
   roofs: "step_roofs", reports: "step_reports", quote_requests: "step_quote_requests", signed: "step_signed", switched_on: "step_switched_on",
 };
 
+/** The park numbers as a spreadsheet, for a state officer's own planning and reporting. */
+function downloadCsv(d: Dashboard) {
+  const cell = (v: string | number) => (typeof v === "number" ? String(v) : `"${v.replace(/"/g, '""')}"`);
+  const rows: (string | number)[][] = [
+    ["Park", "District", "Roofs", "Untapped MWp", "Saving RM / year", "CO2 t / year", "Reports"],
+    ...d.parks.map((p) => [p.name, p.district, p.roofs, p.untapped_mwp, p.saving_rm_per_year, p.co2_tonnes_per_year, p.reports]),
+    [],
+    ["Step", "Count"],
+    ...d.steps.map((s) => [s.key, s.count]),
+  ];
+  const blob = new Blob([rows.map((r) => r.map(cell).join(",")).join("\n")], { type: "text/csv" });
+  const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(blob), download: `suriajohor-parks-${new Date().toISOString().slice(0, 10)}.csv` });
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
+
 /** Johor's untapped solar on real roofs, park by park, and what has happened on SuriaJohor. */
 export default function DashboardPage() {
   const { t } = useI18n();
+  const { user } = useAuth();
   const router = useRouter();
   const [d, setD] = useState<Dashboard | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -40,6 +58,12 @@ export default function DashboardPage() {
         <h1 className="text-2xl font-semibold">{t("dash_title")}</h1>
         <p className="mt-1 text-slate-600">{t("dash_sub")}</p>
       </div>
+      {user?.role === "gov" && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-sky-50 p-4 text-sm text-sky-900 ring-1 ring-sky-200">
+          <p><b>🏛️ {t("gov_view")}</b> {t("gov_view_hint")}</p>
+          <button type="button" onClick={() => downloadCsv(d)} className="rounded-lg bg-sky-700 px-3 py-1.5 font-semibold text-white hover:bg-sky-800">{t("gov_csv")}</button>
+        </div>
+      )}
       <Card className="grid grid-cols-2 gap-6 md:grid-cols-5">
         <Stat value={`${num(sum("untapped_mwp"), 1)} MWp`} label={t("park_untapped")} accent />
         <Stat value={`${rm(sum("saving_rm_per_year") / 1e6, 1)}m`} label={t("dash_saving")} />
@@ -114,7 +138,7 @@ export default function DashboardPage() {
         <h2 className="mb-3 font-semibold">{t("dash_mix")}</h2>
         <div className="space-y-2 text-sm">
           {Object.entries(d.tariff_mix).map(([k, v]) => (
-            <div key={k} className="flex justify-between"><span>{TARIFF_LABEL[k] ?? k}</span><span className="tabular-nums text-slate-600">{Math.round((v / mixTotal) * 100)}%</span></div>
+            <div key={k} className="flex justify-between"><span>{k in TF ? t(TF[k]) : k}</span><span className="tabular-nums text-slate-600">{Math.round((v / mixTotal) * 100)}%</span></div>
           ))}
         </div>
       </Card>
